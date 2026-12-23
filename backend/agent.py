@@ -229,3 +229,284 @@ class AITutorAgent:
                 last_err = e
                 continue
         raise last_err or RuntimeError("All Gemini models failed")
+
+    def _build_system_context(self, response_type: str, is_follow_up: bool = False) -> str:
+        if self.understanding_level < 0.35:
+            level_desc = f"Beginner (Score: {self.understanding_level:.2f}) — Use accessible language, familiar analogies, explain all jargon from scratch, and build concepts step-by-step."
+        elif self.understanding_level < 0.70:
+            level_desc = f"Intermediate (Score: {self.understanding_level:.2f}) — Balance conceptual theory with applied examples, integrate standard domain terminology, and explain mechanisms thoroughly."
+        else:
+            level_desc = f"Advanced (Score: {self.understanding_level:.2f}) — Deliver rigorous depth, mathematical/algorithmic foundations where relevant, critical trade-offs, and edge cases without repeating basic definitions."
+
+        if is_follow_up:
+            mode_instruction = (
+                f"CONVERSATIONAL FOLLOW-UP GUIDANCE ({response_type.upper()} MODE):\n"
+                "- The student is actively in discussion with you. Address their current question or comment directly and contextually.\n"
+                "- If the student asks for a simpler explanation, provide an intuitive analogy and break the concept down.\n"
+                "- If the student asks about a specific sub-point or step, expand on that exact part without repeating the rest of the lesson.\n"
+                "- If the student submits an answer or problem attempt, evaluate it warmly: praise correct reasoning, point out any error, provide a diagnostic hint, and guide them to the answer.\n"
+                "- Do NOT generate a whole new multi-section chapter unless they explicitly request a full overview.\n"
+                "- Keep the response size proportional to the student's question."
+            )
+        else:
+            mode_instruction = (
+                f"INITIAL LESSON METHODOLOGY ({response_type.upper()} MODE):\n"
+                f"{RESPONSE_TYPE_PROMPTS.get(response_type, RESPONSE_TYPE_PROMPTS['explanation'])}"
+            )
+
+        lang_note = (
+            f"\n\nCRITICAL LANGUAGE INSTRUCTION: Respond in {self._language_name()} language. "
+            f"Use natural, grammatically correct, and idiomatic educational {self._language_name()}."
+            if self.language != "en" else ""
+        )
+
+        return (
+            BASE_SYSTEM
+            + f"\n\nACTIVE STUDENT PROFILE:"
+            + f"\n- Difficulty Level: {level_desc}"
+            + f"\n- Active Study Mode: {response_type.upper()}"
+            + f"\n\n{mode_instruction}"
+            + lang_note
+        )
+
+    def _language_name(self) -> str:
+        names = {
+            "hi": "Hindi", "mr": "Marathi", "bn": "Bengali",
+            "gu": "Gujarati", "ta": "Tamil", "te": "Telugu",
+            "kn": "Kannada", "pa": "Punjabi", "en": "English"
+        }
+        return names.get(self.language, "English")
+
+    def _format_history(self, history: list[dict]) -> list:
+        """Convert DB messages to Gemini chat format."""
+        formatted = []
+        for msg in history[-12:]:  # Last 12 messages for context window
+            role = "user" if msg["role"] == "user" else "model"
+            formatted.append(types.Content(role=role, parts=[types.Part(text=msg["content"])]))
+        return formatted
+
+    def adjust_understanding_from_chat(self, user_input: str) -> float:
+        """Dynamically detect student confusion or mastery signals during chat and adjust understanding level in real time."""
+        import re
+        text = (user_input or "").strip().lower()
+        if not text:
+            return self.understanding_level
+
+        # Strong confusion / struggle patterns (decrease understanding)
+        confusion_patterns = [
+            r"\b(?:don'?t|do not|didn'?t|not)\s+(?:understand|get|grasp|comprehend|follow)\b",
+            r"\b(?:i'?m|i am|feeling|feel)\s+(?:confused|lost|puzzled|stuck)\b",
+            r"\b(?:totally|completely|so|really|entirely)\s+lost\b",
+            r"\b(?:too|very|really)\s+(?:hard|difficult|complicated|complex|dense|tough)\b",
+            r"\bexplain\s+(?:simpler|more simply|easier|simpler terms|in simple words|again|from scratch)\b",
+            r"\b(?:make it|make this)\s+(?:simpler|easier)\b",
+            r"\b(?:eli5|explain like i'?m 5)\b",
+            r"\bwhat\s+(?:does that mean|do you mean|is that supposed to mean)\b",
+            r"\b(?:makes?|make)\s+no\s+sense\b",
+            r"\b(?:have|got)\s+no\s+(?:idea|clue)\b",
+            r"\b(?:i don'?t know|idk)\b",
+            r"\b(?:start over|from the basics|from scratch)\b",
+        ]
+
+        # Strong comprehension / mastery patterns (increase understanding)
+        mastery_patterns = [
+            r"\b(?:i\s+)?(?:understand|get it|got it)\s+(?:now|completely|fully|clearly)\b",
+            r"\b(?:now\s+i\s+)?(?:understand|get it|got it|see)\b",
+            r"\b(?:makes?|make)\s+(?:complete\s+)?sense\s+(?:now|to me)?\b",
+            r"\b(?:crystal\s+clear|aha|eureka)\b",
+            r"\bthat\s+makes\s+(?:a\s+lot\s+of\s+)?sense\b",
+            r"\bnow\s+it'?s\s+clear\b",
+        ]
+
+        for p in confusion_patterns:
+            if re.search(p, text):
+                self.understanding_level = round(max(0.05, self.understanding_level - 0.10), 2)
+                return self.understanding_level
+
+        for p in mastery_patterns:
+            if re.search(p, text):
+                self.understanding_level = round(min(1.0, self.understanding_level + 0.05), 2)
+                return self.understanding_level
+
+        return self.understanding_level
+
+    def adjust_understanding_from_card(self, score: float) -> float:
+        """Adjust understanding level immediately after answering an individual quiz question."""
+        if score < 0.5:
+            # Incorrect or poor answer: decrease understanding
+            delta = -0.08 if score == 0.0 else -0.04
+        elif score >= 0.8:
+            # Strong correct answer: increase understanding
+            delta = 0.05
+        else:
+            delta = 0.01
+        self.understanding_level = round(min(max(self.understanding_level + delta, 0.05), 1.0), 2)
+        return self.understanding_level
+
+    def get_response(
+        self,
+        user_input: str,
+        topic: str,
+        response_type: str,
+        history: list[dict]
+    ) -> str:
+        """Main method: get AI response with full context and conversation awareness."""
+        # Dynamically adapt understanding level from user's input before building system context
+        self.adjust_understanding_from_chat(user_input)
+
+        is_follow_up = bool(history and len(history) > 0)
+        system_ctx = self._build_system_context(response_type, is_follow_up=is_follow_up)
+        
+        turn_label = "Student follow-up inquiry" if is_follow_up else "Initial student request"
+        full_prompt = (
+            f"{system_ctx}\n\n---\n"
+            f"[Topic: {topic} | Mode: {response_type.upper()}]\n\n"
+            f"{turn_label}:\n{user_input}"
+        )
+
+        chat_history = self._format_history(history)
+        return self._chat_message(chat_history, full_prompt)
+
+    def generate_flashcards(self, topic: str, content: str, count: int = 5) -> list[dict]:
+        """Generate quiz flashcards from recent content in MCQ format."""
+        prompt = f"""Based on this content about "{topic}":
+---
+{content[:2000]}
+---
+
+Generate exactly {count} interactive flashcard quiz questions to test understanding.
+Format each question as a Multiple Choice Question (MCQ) with 4 distinct options (labeled A), B), C), D)).
+
+Question Type Rules:
+1. Standard Single-Option MCQ ("type": "mcq"):
+   - EXACTLY ONE option is correct out of 4.
+   - The other 3 options MUST be plausible but definitely incorrect distractors.
+   - "answer" must be a single uppercase letter ("A", "B", "C", or "D").
+   - NEVER have multiple correct answers in a standard mcq.
+
+2. Multiple-Option MCQ ("type": "multiple"):
+   - Use ONLY when a question legitimately has multiple correct answers/components (e.g. "Which of the following are primary characteristics of X? (Select all that apply)").
+   - "answer" must be a JSON array of all correct option letters, e.g. ["A", "C"].
+   - Explicitly include "(Select all that apply)" in the question text.
+
+Respond ONLY with a JSON array (no markdown code blocks, no extra text):
+[
+  {{
+    "type": "mcq",
+    "question": "What is the primary function of...?",
+    "options": ["A) option 1", "B) option 2", "C) option 3", "D) option 4"],
+    "answer": "A",
+    "explanation": "Clear explanation of why A is correct and why the other choices are incorrect.",
+    "topic": "{topic}"
+  }},
+  {{
+    "type": "multiple",
+    "question": "Which of the following are core characteristics of...? (Select all that apply)",
+    "options": ["A) characteristic 1", "B) distractor 1", "C) characteristic 2", "D) distractor 2"],
+    "answer": ["A", "C"],
+    "explanation": "Clear explanation of why A and C are correct, and why B and D are incorrect.",
+    "topic": "{topic}"
+  }}
+]
+
+Rules:
+1. Return ONLY a valid JSON array of objects.
+2. The vast majority (or all) of questions should be single-choice "type": "mcq" with STRICTLY ONE correct option.
+3. If and only if a question has multiple valid answers, use "type": "multiple", set "answer" as an array of correct letters (e.g. ["A", "C"]), and append "(Select all that apply)" to the question.
+4. "options" must contain 4 distinct choices labeled A), B), C), D).
+5. Never use ambiguous distractors or options like "None of the above" or "All of the above".
+6. "explanation" must clearly explain the reasoning.
+"""
+
+        response = self._generate_content(contents=prompt)
+        text = response.text.strip()
+        # Strip markdown code fences if present
+        text = re.sub(r"```json\s*|\s*```", "", text).strip()
+        try:
+            cards = json.loads(text)
+        except json.JSONDecodeError:
+            # Fallback: extract JSON array pattern
+            match = re.search(r'\[.*\]', text, re.DOTALL)
+            if match:
+                try:
+                    cards = json.loads(match.group())
+                except Exception:
+                    cards = []
+            else:
+                cards = []
+        
+        # Post-process cards to ensure type safety and randomize options
+        import random
+        for card in cards:
+            if not isinstance(card, dict):
+                continue
+
+            raw_type = card.get("type", "mcq")
+            raw_answer = card.get("answer")
+            is_multiple = (
+                raw_type in ("multiple", "multi_select")
+                or isinstance(raw_answer, list)
+                or bool(card.get("is_multiple"))
+            )
+
+            if is_multiple:
+                card["type"] = "multiple"
+                card["is_multiple"] = True
+            elif "options" in card and isinstance(card["options"], list) and len(card["options"]) > 0:
+                card["type"] = "mcq"
+                card["is_multiple"] = False
+            else:
+                card["type"] = "text"
+                card["is_multiple"] = False
+            
+            # Shuffle options and map correct letters
+            if card["type"] in ("mcq", "multiple") and isinstance(card.get("options"), list) and len(card["options"]) == 4:
+                clean_opts = [re.sub(r"^[A-D]\)\s*", "", opt).strip() for opt in card["options"]]
+                
+                # Determine original correct indices (0..3)
+                correct_indices = set()
+                if is_multiple:
+                    if isinstance(raw_answer, list):
+                        for a in raw_answer:
+                            m = re.match(r"^([A-D])", str(a).strip().upper())
+                            if m:
+                                correct_indices.add(ord(m.group(1)) - ord('A'))
+                    elif isinstance(raw_answer, str):
+                        for m in re.finditer(r"\b([A-D])\b", raw_answer.upper()):
+                            correct_indices.add(ord(m.group(1)) - ord('A'))
+                else:
+                    ans_str = str(raw_answer or "").strip().upper()
+                    m = re.match(r"^([A-D])", ans_str)
+                    if m:
+                        correct_indices.add(ord(m.group(1)) - ord('A'))
+                    else:
+                        for i, opt in enumerate(card["options"]):
+                            clean_opt = re.sub(r"^[A-D]\)\s*", "", opt).strip().lower()
+                            if ans_str.lower() in clean_opt or clean_opt in ans_str.lower():
+                                correct_indices.add(i)
+                                break
+                    if not correct_indices:
+                        correct_indices.add(0)  # default fallback
+
+                # Create zipped list to track indices during shuffle
+                zipped = list(enumerate(clean_opts))
+                random.shuffle(zipped)
+                
+                new_options = []
+                new_correct_letters = []
+                for new_idx, (old_idx, text_val) in enumerate(zipped):
+                    letter = chr(ord('A') + new_idx)
+                    new_options.append(f"{letter}) {text_val}")
+                    if old_idx in correct_indices:
+                        new_correct_letters.append(letter)
+                
+                new_correct_letters.sort()
+                card["options"] = new_options
+                if is_multiple:
+                    card["answer"] = new_correct_letters if new_correct_letters else ["A"]
+                else:
+                    card["answer"] = new_correct_letters[0] if new_correct_letters else "A"
+
+        # Randomize the sequence order of questions
+        random.shuffle(cards)
+        return cards
