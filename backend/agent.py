@@ -510,3 +510,364 @@ Rules:
         # Randomize the sequence order of questions
         random.shuffle(cards)
         return cards
+
+    def evaluate_answer(self, question: str, correct_answer: str, user_answer: str) -> dict:
+        """Evaluate a student's flashcard answer."""
+        prompt = f"""Evaluate this student answer:
+Question: {question}
+Correct answer: {correct_answer}
+Student answer: {user_answer}
+
+Respond ONLY with JSON (no markdown):
+{{"is_correct": true/false, "score": 0.0-1.0, "feedback": "brief encouraging feedback", "explanation": "what was right/wrong"}}
+
+Be generous — partial credit if they got the core idea. Score 1.0 = perfect, 0.5 = partial, 0.0 = wrong."""
+
+        response = self._generate_content(contents=prompt)
+        text = response.text.strip()
+        text = re.sub(r"```json\s*|\s*```", "", text).strip()
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            # Fallback evaluation
+            user_lower = user_answer.lower()
+            correct_lower = correct_answer.lower()
+            key_words = set(correct_lower.split()) & set(user_lower.split())
+            score = min(len(key_words) / max(len(correct_lower.split()), 1), 1.0)
+            return {
+                "is_correct": score > 0.6,
+                "score": score,
+                "feedback": "Good effort!" if score > 0.4 else "Keep trying!",
+                "explanation": f"Key concepts: {correct_answer}"
+            }
+
+    def reteach_topic(self, topic: str, history: list[dict]) -> str:
+        """Reteach a topic the student struggled with, using a different approach."""
+        system_ctx = self._build_system_context("explanation")
+        reteach = RETEACH_PROMPT.format(topic=topic)
+        full_prompt = f"{system_ctx}\n\n{reteach}"
+
+        chat_history = self._format_history(history)
+        return self._chat_message(chat_history, full_prompt)
+
+    def generate_journey_summary(self, progress_data: dict) -> str:
+        """Generate an end-of-session journey summary."""
+        prompt = JOURNEY_SUMMARY_PROMPT.format(progress_data=json.dumps(progress_data, indent=2))
+        response = self._generate_content(contents=prompt)
+        return response.text
+
+    def parse_roadmap(self, response_text: str) -> Optional[dict]:
+        """Extract roadmap JSON from model response."""
+        match = re.search(r'```json\s*(.*?)\s*```', response_text, re.DOTALL)
+        if match:
+            try:
+                return json.loads(match.group(1))
+            except json.JSONDecodeError:
+                pass
+        try:
+            return json.loads(response_text)
+        except json.JSONDecodeError:
+            return None
+
+    def update_understanding(self, quiz_scores: list[float]) -> float:
+        """Update understanding level based on quiz performance."""
+        if not quiz_scores:
+            return self.understanding_level
+        avg_score = sum(quiz_scores) / len(quiz_scores)
+        # Weighted update: 50% existing + 50% new quiz performance for responsive real-time adaptation
+        new_level = (self.understanding_level * 0.5) + (avg_score * 0.5)
+        self.understanding_level = round(min(max(new_level, 0.05), 1.0), 2)
+        return self.understanding_level
+
+    def generate_roadmap(self, topic: str) -> dict:
+        """Generate a structured, progressive learning roadmap for a topic."""
+        prompt = f"""Create a clear, progressive learning roadmap for "{topic}".
+The roadmap must have 4 to 6 bite-sized progressive milestones.
+For each step, provide:
+1. "step": milestone number (1, 2, 3...)
+2. "title": concise, engaging subtopic title
+3. "content": short 1-sentence summary of the milestone scope
+4. "what_will_be_explained": an array of 2-3 brief bullet points stating what topics/agenda the AI will cover in this step (NOTE: only state what topics will be explained, do not provide the actual lesson content).
+5. "duration": estimated time like "10-15 mins"
+
+Respond ONLY with a valid JSON object wrapped in ```json ``` with this structure:
+{{
+  "topic": "{topic}",
+  "overview": "Clear overview of how the student will master this topic step-by-step",
+  "steps": [
+    {{
+      "step": 1,
+      "title": "Clear concise subtopic title",
+      "content": "Short summary of this milestone",
+      "what_will_be_explained": [
+        "Core definitions and boundaries of this concept",
+        "Intuitive real-world analogy and mechanism breakdown",
+        "Key takeaways needed to score >=70% on the flashcard check"
+      ],
+      "duration": "10-15 mins"
+    }}
+  ]
+}}"""
+        try:
+            response = self._generate_content(contents=prompt)
+            parsed = self.parse_roadmap(response.text)
+            if parsed and parsed.get("steps"):
+                for s in parsed["steps"]:
+                    if not s.get("what_will_be_explained"):
+                        s["what_will_be_explained"] = [
+                            f"Core principles and definitions of {s.get('title', 'this topic')}",
+                            "Real-world intuitive analogy and mechanism breakdown",
+                            "Key concepts tested in the 70% checkpoint quiz"
+                        ]
+                return parsed
+        except Exception:
+            pass
+        return self._fallback_roadmap(topic)
+
+    def _fallback_roadmap(self, topic: str) -> dict:
+        return {
+            "topic": topic,
+            "overview": f"A step-by-step roadmap to master {topic} through conceptual portions and checkpoint flashcards.",
+            "steps": [
+                {
+                    "step": 1,
+                    "title": f"Foundations & Core Ideas of {topic}",
+                    "content": f"Understand the fundamental definitions, why {topic} matters, and key terms.",
+                    "what_will_be_explained": [
+                        f"Foundational terminology and scope of {topic}",
+                        "Intuitive real-world mental model to anchor the concept",
+                        "Essential definitions tested in the 70% checkpoint quiz"
+                    ],
+                    "duration": "10 mins",
+                },
+                {
+                    "step": 2,
+                    "title": f"Core Mechanics & Operating Principles",
+                    "content": f"Explore how {topic} works under the hood with essential relationships and rules.",
+                    "what_will_be_explained": [
+                        f"Step-by-step breakdown of how {topic} operates internally",
+                        "Interactions between core components and rules",
+                        "Common misconceptions learners encounter"
+                    ],
+                    "duration": "15 mins",
+                },
+                {
+                    "step": 3,
+                    "title": f"Practical Application & Real-World Use Cases",
+                    "content": f"See {topic} applied in real-world scenarios and solve concrete practical problems.",
+                    "what_will_be_explained": [
+                        f"Real industry & practical systems utilizing {topic}",
+                        "Concrete applied problem walkthrough",
+                        "Decision rules for when to use these techniques"
+                    ],
+                    "duration": "15 mins",
+                },
+                {
+                    "step": 4,
+                    "title": f"Advanced Nuances, Edge Cases & Best Practices",
+                    "content": f"Master subtle distinctions, optimization techniques, and common pitfalls in {topic}.",
+                    "what_will_be_explained": [
+                        f"Corner cases, edge conditions, and boundaries of {topic}",
+                        "Optimization strategies and efficiency trade-offs",
+                        "Synthesized master takeaways before final review"
+                    ],
+                    "duration": "20 mins",
+                },
+            ],
+        }
+
+    def teach_roadmap_step(self, topic: str, step: dict, step_index: int, total_steps: int) -> str:
+        """Teach a specific milestone portion with an engaging, in-depth lesson."""
+        step_num = step.get("step", step_index + 1)
+        step_title = step.get("title", f"Milestone {step_num}")
+        step_desc = step.get("content", "")
+        agenda = step.get("what_will_be_explained", [])
+        agenda_str = "\n".join([f"- {item}" for item in agenda]) if agenda else ""
+
+        prompt = f"""You are teaching Milestone {step_num} of {total_steps} for the topic: "{topic}".
+Milestone Title: "{step_title}"
+Milestone Scope: "{step_desc}"
+Specific Agenda Points:
+{agenda_str}
+
+CRITICAL PEDAGOGICAL INSTRUCTIONS:
+Conduct an engaging, in-depth, and subject-aware lesson on "{step_title}".
+Structure the lesson clearly with these sections:
+
+# 🌟 {step_title}
+
+### 1. Conceptual Foundation & Intuitive Mental Model
+- Explain where "{step_title}" fits into the broader field of "{topic}".
+- Provide a clear, intuitive analogy or real-world mental model suited to this subject.
+- Articulate the core problem or question this concept addresses.
+
+### 2. Deep Mechanics & Core Principles (Step-by-Step)
+- Provide a rigorous, step-by-step breakdown of how "{step_title}" operates under the hood.
+- Include equations, chemical reactions, code snippets, or historical cause-effects as appropriate to the subject.
+- Define all core terminology, parameters, and relationships clearly.
+
+### 3. Concrete Applied Scenario & Case Walkthrough
+- Walk through a concrete, practical example or realistic case study where this concept is applied.
+- Show the process from initial setup/input to final outcome.
+
+### 4. Critical Traps, Edge Cases & Common Misconceptions
+- Highlight 1-2 common misconceptions or subtle pitfalls students face with "{step_title}".
+- Provide the correct mental model to avoid these errors.
+
+### 5. High-Yield Checkpoints to Ace the 70% Flashcard Quiz
+- Provide 3-4 crisp bulleted summary checkpoints synthesizing the essential facts from this milestone.
+
+Conclude with:
+"💡 **Ready to test your understanding?** Click the **Flashcards** button above. Score at least **70%** on the flashcard quiz to complete this milestone on your roadmap!"
+"""
+
+        system_ctx = self._build_system_context("roadmap")
+        full_prompt = f"{system_ctx}\n\n---\n[Milestone {step_num} of {total_steps}: {step_title} ({topic})]\n\n{prompt}"
+        try:
+            response = self._generate_content(
+                contents=full_prompt,
+                config=types.GenerateContentConfig(temperature=0.7)
+            )
+            return response.text
+        except Exception:
+            return (
+                f"# 🌟 Deep Learning: Milestone {step_num} - {step_title}\n\n"
+                f"### 1. Conceptual Foundation\n"
+                f"{step_desc}\n\n"
+                f"In mastering **{topic}**, understanding **{step_title}** is foundational. It provides the core mechanism that allows systems to function reliably and scalably.\n\n"
+                f"### 2. In-Depth Technical Breakdown\n"
+                f"- **Architecture & Flow:** Data and logic flow through defined transformation stages.\n"
+                f"- **Core Rules:** Consistency, boundary conditions, and invariant states must be maintained.\n"
+                f"- **Mechanism:** Inputs are validated, processed according to core principles, and produce verifiable outputs.\n\n"
+                f"### 3. Practical Real-World Context\n"
+                f"In production environments, applying {step_title} ensures robust system behavior and predictable outcomes under variable loads.\n\n"
+                f"### 4. Critical Traps & Misconceptions\n"
+                f"- Never assume default configurations handle edge cases automatically.\n"
+                f"- Avoid conflating intermediate representations with final evaluation states.\n\n"
+                f"### 5. Checkpoints to Remember\n"
+                f"- Core definitions and principles of {step_title}.\n"
+                f"- How {step_title} connects to {topic}.\n"
+                f"- The primary trade-offs and best practices.\n\n"
+                f"💡 **Ready to test your understanding?** Click the **Flashcards** button above. Score at least **70%** on the flashcard quiz to complete this milestone on your roadmap!"
+            )
+
+    def generate_qa_overview(self, topic: str) -> str:
+        """Generate a curated high-yield Q&A lesson for the topic."""
+        prompt = f"""The student is starting {topic} in Question & Answer (Q&A) Mode.
+Do NOT give a general monologue lecture. Instead, provide a curated set of 4-5 of the most essential, high-yield conceptual questions and comprehensive answers on "{topic}".
+
+Format each clearly with distinct markdown headers:
+### ❓ Q1: [Core Fundamental Question]
+**Answer:** [Clear, direct, and comprehensive answer]
+**Key Concept:** [Underlying concept tested]
+
+### ❓ Q2: [Mechanism or "How it Works" Question]
+**Answer:** [Step-by-step conceptual answer]
+**Key Concept:** [Underlying concept tested]
+
+### ❓ Q3: [Practical Application or Real Scenario Question]
+**Answer:** [Real-world practical answer]
+**Key Concept:** [Underlying concept tested]
+
+### ❓ Q4: [Common Trap or Misconception Question]
+**Answer:** [Clarifying answer dispelling the misconception]
+**Key Concept:** [Underlying concept tested]
+
+Conclude with: "💡 *Have a specific question? Ask anything below to get a dedicated concept breakdown!*"
+"""
+        system_ctx = self._build_system_context("qa")
+        full_prompt = f"{system_ctx}\n\n---\n[Topic: {topic}]\n\n{prompt}"
+        try:
+            response = self._generate_content(contents=full_prompt)
+            return response.text
+        except Exception:
+            return self._fallback_qa(topic)
+
+    def _fallback_qa(self, topic: str) -> str:
+        return (
+            f"### 🎯 Essential Questions & Answers for {topic}\n\n"
+            f"#### ❓ Q1: What is the fundamental concept and purpose of {topic}?\n"
+            f"**Answer:** {topic} establishes a systematic framework to analyze, model, and understand core problems using foundational principles.\n"
+            f"**Key Concept:** Core definitions & rationale\n\n"
+            f"#### ❓ Q2: How does {topic} function in practical scenarios?\n"
+            f"**Answer:** It applies clear operational mechanisms and structured relationships that transform underlying inputs into dependable results.\n"
+            f"**Key Concept:** Internal mechanisms & operational flow\n\n"
+            f"#### ❓ Q3: What is a classic real-world application of {topic}?\n"
+            f"**Answer:** Across modern science, technology, academia, and daily life, {topic} is applied to solve tangible challenges and guide decisions.\n"
+            f"**Key Concept:** Real-world problem solving\n\n"
+            f"#### ❓ Q4: What common mistake should learners avoid in {topic}?\n"
+            f"**Answer:** Memorizing surface-level facts without mastering the foundational reasoning and operational principles first.\n"
+            f"**Key Concept:** Pitfall prevention\n\n"
+            f"💡 *Ask any specific question in the box below to get an in-depth conceptual breakdown!*"
+        )
+
+    def generate_summary(self, topic: str) -> str:
+        """Generate a crisp, structured revision sheet."""
+        prompt = f"""Provide a crisp, comprehensive revision summary of "{topic}".
+Structure:
+1) **One-line Definition** (clear, memorable)
+2) **5 Core Takeaways** (bullet points highlighting essential insights)
+3) **3 Essential Terms & Definitions** (glossary format)
+4) **One Memorable Analogy**
+5) **Quick Cheat-Sheet Rule**"""
+        system_ctx = self._build_system_context("summary")
+        full_prompt = f"{system_ctx}\n\n---\n[Topic: {topic}]\n\n{prompt}"
+        try:
+            response = self._generate_content(contents=full_prompt)
+            return response.text
+        except Exception:
+            return (
+                f"### ⚡ Quick Summary: {topic}\n\n"
+                f"**Definition:** {topic} is a core discipline focusing on structured principles and real-world methods.\n\n"
+                f"**Key Takeaways:**\n"
+                f"- Understand the foundational ideas and terminology.\n"
+                f"- Observe how internal rules govern its behavior.\n"
+                f"- Connect concepts to practical examples.\n"
+                f"- Notice common edge cases and limitations.\n"
+                f"- Practice regularly to reinforce memory.\n\n"
+                f"**Essential Terms:**\n"
+                f"- **Core Principle:** The underlying premise of {topic}.\n"
+                f"- **Mechanism:** The workflow that drives outcomes.\n"
+                f"- **Application:** Where and how it is used effectively.\n\n"
+                f"**Analogy:** Master {topic} like building a sturdy framework—the stronger the foundation, the higher you can climb."
+            )
+
+    def generate_practice(self, topic: str) -> str:
+        """Generate interactive practice problems."""
+        prompt = f"""Create an interactive set of 3 progressive practice problems for "{topic}".
+Structure:
+### 🏋️ Problem 1: Conceptual Warm-up
+- **Problem Statement**
+- **Hint:** [Helpful hint without giving away the answer]
+- **Approach Strategy:** [Guidance on how to think through it]
+
+### 🏋️ Problem 2: Applied Challenge
+- **Problem Statement**
+- **Hint:** [Helpful hint]
+- **Approach Strategy:** [Solving method]
+
+### 🏋️ Problem 3: Advanced Scenario
+- **Problem Statement**
+- **Hint:** [Deep reasoning hint]
+- **Approach Strategy:** [Analysis needed]
+
+Ask the student to submit their attempt or solution to any of the problems in the chat!"""
+        system_ctx = self._build_system_context("practice")
+        full_prompt = f"{system_ctx}\n\n---\n[Topic: {topic}]\n\n{prompt}"
+        try:
+            response = self._generate_content(contents=full_prompt)
+            return response.text
+        except Exception:
+            return (
+                f"### 🏋️ Practice Problems for {topic}\n\n"
+                f"#### Problem 1: Conceptual Warm-up\n"
+                f"State the foundational premise of {topic} in your own words and explain one scenario where it applies.\n"
+                f"*Hint: Focus on the main objective and how it achieves results.*\n\n"
+                f"#### Problem 2: Applied Challenge\n"
+                f"How would you apply {topic} to resolve an unexpected error or inconsistency in a real-world project?\n"
+                f"*Hint: Trace the input pipeline back to first principles.*\n\n"
+                f"#### Problem 3: Optimization Analysis\n"
+                f"What key trade-offs must you consider when choosing this approach over alternative methods?\n"
+                f"*Hint: Consider speed, complexity, and resource constraints.*\n\n"
+                f"👉 **Type your answer to any problem below to get detailed feedback!**"
+            )
