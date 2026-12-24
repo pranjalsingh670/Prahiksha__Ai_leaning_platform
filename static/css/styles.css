@@ -405,3 +405,451 @@ input:focus, select:focus {
     box-shadow: 0 10px 32px rgba(124, 92, 252, 0.08);
     transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
 }
+
+.mastery.mastery-pulse-down {
+    animation: masteryPulseDown 0.8s ease;
+}
+
+.mastery.mastery-pulse-up {
+    animation: masteryPulseUp 0.8s ease;
+}
+
+@keyframes masteryPulseDown {
+    0% { transform: scale(1); box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+    50% { transform: scale(0.98); box-shadow: 0 0 20px rgba(239, 68, 68, 0.35); border-color: rgba(239, 68, 68, 0.5); }
+    100% { transform: scale(1); box-shadow: 0 10px 32px rgba(124, 92, 252, 0.08); }
+}
+
+@keyframes masteryPulseUp {
+    0% { transform: scale(1); box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
+    50% { transform: scale(1.02); box-shadow: 0 0 20px rgba(16, 185, 129, 0.35); border-color: rgba(16, 185, 129, 0.5); }
+    100% { transform: scale(1); box-shadow: 0 10px 32px rgba(124, 92, 252, 0.08); }
+}
+
+.mastery-top,
+.level-scale {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mastery-top span,
+.level-scale span {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.mastery-top strong {
+    color: #7c5cfc;
+    font-size: 16px;
+}
+
+.level-badge {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    transition: transform 0.2s ease;
+}
+
+.level-badge:hover {
+    transform: scale(1.02);
+}
+
+.level-badge svg {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+}
+
+.level-badge strong,
+.level-badge small {
+    display: block;
+}
+
+.level-badge small {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.mastery.level-newbie .level-badge {
+    color: #047857;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+}
+
+.mastery.level-average .level-badge {
+    color: #6d44f8;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+}
+
+.mastery.level-expert .level-badge {
+    color: #be185d;
+    background: #fdf2f8;
+    border: 1px solid #fbcfe8;
+}
+
+.past-topics-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border: 1.5px solid rgba(124, 92, 252, 0.16);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 8px 24px rgba(124, 92, 252, 0.06);
+    animation: slideUpFade 0.35s ease both;
+}
+
+.past-topics-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(124, 92, 252, 0.1);
+}
+
+.past-topics-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #3b2075;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+.past-topics-title svg {
+    width: 15px;
+    height: 15px;
+    color: #7c5cfc;
+}
+
+.past-topics-count {
+    background: linear-gradient(135deg, rgba(124, 92, 252, 0.14), rgba(236, 72, 153, 0.14));
+    color: #7c5cfc;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(124, 92, 252, 0.2);
+}
+
+.past-topics-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 2px;
+}
+
+.past-topics-list::-webkit-scrollbar {
+    width: 4px;
+}
+
+.past-topics-list::-webkit-scrollbar-thumb {
+    background: rgba(124, 92, 252, 0.25);
+    border-radius: 999px;
+}
+
+.past-topic-form {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+}
+
+.past-topic-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(124, 92, 252, 0.12);
+    background: linear-gradient(135deg, #ffffff, #faf8ff);
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.past-topic-item:hover {
+    background: linear-gradient(135deg, #f5f0ff, #fdf2f8);
+    border-color: rgba(124, 92, 252, 0.35);
+    transform: translateX(3px);
+    box-shadow: 0 4px 14px rgba(124, 92, 252, 0.12);
+}
+
+.past-topic-item.active {
+    background: linear-gradient(135deg, #ede7fe, #fae8f4);
+    border-color: #7c5cfc;
+    box-shadow: 0 4px 12px rgba(124, 92, 252, 0.15);
+}
+
+.past-topic-info {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+}
+
+.past-topic-info svg {
+    width: 14px;
+    height: 14px;
+    color: #7c5cfc;
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.past-topic-item:hover .past-topic-info svg {
+    transform: scale(1.15);
+}
+
+.past-topic-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1e1b4b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.past-topic-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.past-topic-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    line-height: 1.4;
+}
+
+.past-topic-pill.newbie {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.past-topic-pill.average {
+    background: #f5f3ff;
+    color: #6d44f8;
+    border: 1px solid #ddd6fe;
+}
+
+.past-topic-pill.expert {
+    background: #fdf2f8;
+    color: #be185d;
+    border: 1px solid #fbcfe8;
+}
+
+.past-topic-arrow {
+    width: 13px;
+    height: 13px;
+    color: #a19bb8;
+    transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.past-topic-item:hover .past-topic-arrow {
+    color: #7c5cfc;
+    transform: translateX(2px);
+}
+
+.past-topics-empty {
+    padding: 14px 10px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: rgba(247, 246, 254, 0.6);
+    border-radius: 8px;
+    border: 1px dashed rgba(124, 92, 252, 0.18);
+}
+
+.past-topics-empty svg {
+    width: 18px;
+    height: 18px;
+    color: #7c5cfc;
+    opacity: 0.6;
+}
+
+.sidebar-actions {
+    display: grid;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.sidebar-actions form,
+.sidebar-actions button {
+    width: 100%;
+}
+
+.meter {
+    height: 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #ede9fe;
+}
+
+.meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #7c5cfc, #f43f9a);
+    transition: width 0.4s ease;
+}
+
+.content {
+    position: relative;
+    width: min(1160px, 100%);
+    margin: 0 auto;
+    padding: 44px;
+}
+
+/* ─── Top Floating Dock (Notifications & Quick Notes) ──────────────────────── */
+.top-floating-dock {
+    position: fixed;
+    top: 22px;
+    right: 28px;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.dock-btn {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid rgba(255, 255, 255, 0.6);
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, background 0.2s ease;
+}
+
+.dock-btn.notifications-fab {
+    background: linear-gradient(135deg, #ffffff, #f5f3ff);
+    color: #5b21b6;
+    border-color: rgba(124, 92, 252, 0.25);
+    box-shadow: 0 8px 24px rgba(124, 92, 252, 0.18);
+}
+
+.dock-btn.notifications-fab:hover {
+    transform: scale(1.1) translateY(-2px);
+    background: #ffffff;
+    color: #7c5cfc;
+    box-shadow: 0 12px 30px rgba(124, 92, 252, 0.3);
+}
+
+.dock-btn.notes-fab-dock {
+    background: linear-gradient(135deg, #7c5cfc, #ec4899);
+    color: #ffffff;
+    box-shadow: 0 10px 28px rgba(124, 92, 252, 0.35);
+}
+
+.dock-btn.notes-fab-dock:hover {
+    transform: scale(1.1) translateY(-2px);
+    box-shadow: 0 16px 36px rgba(236, 72, 153, 0.45);
+}
+
+.dock-btn:active {
+    transform: scale(0.96) translateY(0);
+}
+
+.dock-btn svg {
+    width: 21px;
+    height: 21px;
+}
+
+.dock-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    display: grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    color: white;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.dock-badge.notif-badge {
+    background: #ef4444;
+    box-shadow: 0 2px 8px rgba(239, 68, 68, 0.45);
+}
+
+.dock-badge.notes-badge {
+    background: #7c5cfc;
+    box-shadow: 0 2px 8px rgba(124, 92, 252, 0.4);
+}
+
+.dock-badge.is-hidden {
+    display: none !important;
+}
+
+/* ─── Floating Notifications Flyout Panel ─────────────────────────────────── */
+.notifications-panel {
+    position: fixed;
+    top: 80px;
+    right: 28px;
+    width: 360px;
+    max-width: calc(100vw - 40px);
+    max-height: calc(100vh - 120px);
+    background: #ffffff;
+    border: 1.5px solid rgba(124, 92, 252, 0.2);
+    border-radius: 20px;
+    box-shadow: 0 20px 50px rgba(15, 7, 34, 0.2);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform-origin: top right;
+    animation: scaleIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.notifications-panel[aria-hidden="true"] {
+    display: none !important;
+}
+
+.panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid rgba(124, 92, 252, 0.1);
+    background: linear-gradient(135deg, #fdfcff, #f7f5ff);
+}
+
+.panel-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #1e1b4b;
+}
