@@ -3202,3 +3202,656 @@ textarea:focus {
     border: 1px solid #bfdbfe;
     box-shadow: 0 2px 6px rgba(59, 130, 246, 0.12);
 }
+
+.mcq-options {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    width: 100%;
+}
+
+.mcq-option-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    padding: 13px 18px;
+    background: #ffffff;
+    border: 1.5px solid rgba(124, 92, 252, 0.18);
+    border-radius: 12px;
+    color: var(--ink);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14.5px;
+    line-height: 1.4;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    box-shadow: 0 4px 12px rgba(124, 92, 252, 0.04);
+}
+
+.mcq-opt-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.mcq-select-indicator {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+}
+
+.mcq-select-indicator.radio {
+    border-radius: 50%;
+    border: 2px solid #cbd5e1;
+    background: #ffffff;
+    position: relative;
+}
+
+.mcq-select-indicator.checkbox {
+    border-radius: 6px;
+    border: 2px solid #cbd5e1;
+    background: #ffffff;
+    color: transparent;
+}
+
+.mcq-option-btn:hover:not(:disabled) {
+    background: #f5f3ff;
+    border-color: #7c5cfc;
+    color: #7c5cfc;
+    transform: translateX(4px);
+    box-shadow: 0 6px 18px rgba(124, 92, 252, 0.15);
+}
+
+.mcq-option-btn:hover:not(:disabled) .mcq-select-indicator.radio,
+.mcq-option-btn:hover:not(:disabled) .mcq-select-indicator.checkbox {
+    border-color: #7c5cfc;
+}
+
+/* Multi-select active state before submitting */
+.mcq-option-btn.multi-select-btn.is-selected {
+    background: linear-gradient(135deg, #eff6ff, #dbeafe) !important;
+    border-color: #3b82f6 !important;
+    color: #1e3a8a !important;
+    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.18) !important;
+}
+
+.mcq-option-btn.multi-select-btn.is-selected .mcq-select-indicator.checkbox {
+    background: #3b82f6;
+    border-color: #3b82f6;
+    color: #ffffff;
+}
+
+.mcq-option-btn.selected {
+    background: linear-gradient(135deg, #ede9fe, #ddd6fe);
+    border-color: #7c5cfc;
+    color: #4f46e5;
+    font-weight: 700;
+}
+
+/* Instant correct/wrong visual states on MCQ options */
+.mcq-option-btn.opt-correct {
+    background: linear-gradient(135deg, #ecfdf5, #d1fae5) !important;
+    border-color: #10b981 !important;
+    color: #047857 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 16px rgba(16, 185, 129, 0.25) !important;
+}
+
+.mcq-option-btn.opt-correct .mcq-select-indicator.radio {
+    border-color: #10b981 !important;
+    background: #10b981 !important;
+    box-shadow: inset 0 0 0 3px #ffffff !important;
+}
+
+.mcq-option-btn.opt-correct .mcq-select-indicator.checkbox {
+    border-color: #10b981 !important;
+    background: #10b981 !important;
+    color: #ffffff !important;
+}
+
+.mcq-option-btn.opt-wrong {
+    background: linear-gradient(135deg, #fff1f2, #ffe4e6) !important;
+    border-color: #f43f5e !important;
+    color: #be123c !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 16px rgba(244, 63, 94, 0.25) !important;
+}
+
+.mcq-option-btn.opt-wrong .mcq-select-indicator.radio {
+    border-color: #f43f5e !important;
+    background: #f43f5e !important;
+    box-shadow: inset 0 0 0 3px #ffffff !important;
+}
+
+.mcq-option-btn.opt-wrong .mcq-select-indicator.checkbox {
+    border-color: #f43f5e !important;
+    background: #f43f5e !important;
+    color: #ffffff !important;
+}
+
+.mcq-option-btn:disabled {
+    cursor: default;
+    opacity: 0.95;
+}
+
+/* Side explanation panel beside options */
+.quiz-explanation-panel {
+    display: none;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #fbfaff, #f5f3ff);
+    border: 1.5px solid rgba(124, 92, 252, 0.2);
+    box-shadow: 0 8px 24px rgba(124, 92, 252, 0.08);
+    animation: slideUpFade 0.3s ease both;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #1a0a4e;
+}
+
+.quiz-explanation-panel.is-visible {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.quiz-explanation-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #7c5cfc;
+}
+
+.quiz-explanation-text {
+    margin: 0;
+    color: #2e1065;
+}
+
+/* Quiz Grading Results and Badges */
+.quiz-result-wrapper {
+    display: grid;
+    gap: 14px;
+    margin: 18px 0;
+}
+
+.quiz-result-item {
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: rgba(25, 50, 74, 0.02);
+    border: 1px solid rgba(25, 50, 74, 0.04);
+}
+
+.quiz-result-item strong {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+}
+
+.quiz-val {
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+.quiz-val.user-val {
+    font-family: inherit;
+    color: var(--ink);
+}
+
+.quiz-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.quiz-badge.badge-correct {
+    color: #047857;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+}
+
+.quiz-badge.badge-partial {
+    color: #825a00;
+    background: #fff4cf;
+    border: 1px solid #ffe19b;
+}
+
+.quiz-badge.badge-incorrect {
+    color: #be123c;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+}
+
+.checking-text {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 600;
+    margin-top: 8px;
+}
+
+/* Learning website polish matching Login Page */
+.primary-btn {
+    background: linear-gradient(90deg, #7c5cfc, #f43f9a, #818cf8, #7c5cfc);
+    background-size: 300% 100%;
+    animation: shimmerBtn 3.5s linear infinite;
+    color: white;
+    box-shadow: 0 8px 24px rgba(124, 92, 252, 0.35);
+}
+
+.primary-btn:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 12px 32px rgba(244, 63, 154, 0.45);
+    filter: brightness(1.08);
+}
+
+.secondary-btn {
+    background: #f5f3ff;
+    color: #6d44f8;
+    border: 1.5px solid rgba(124, 92, 252, 0.25);
+    box-shadow: 0 4px 14px rgba(124, 92, 252, 0.08);
+}
+
+.secondary-btn:hover {
+    background: #ede8ff;
+    color: #4f46e5;
+    border-color: #7c5cfc;
+    transform: translateY(-2px) scale(1.01);
+    box-shadow: 0 8px 20px rgba(124, 92, 252, 0.2);
+}
+
+.ghost-btn,
+.ghost-link {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1.5px solid rgba(124, 92, 252, 0.18);
+    color: #1a0a4e;
+    box-shadow: 0 4px 12px rgba(124, 92, 252, 0.06);
+}
+
+.ghost-btn:hover,
+.ghost-link:hover {
+    background: #ffffff;
+    border-color: #7c5cfc;
+    color: #7c5cfc;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(124, 92, 252, 0.16);
+}
+
+.mcq-option-btn {
+    border: 1.5px solid rgba(124, 92, 252, 0.18);
+    border-radius: 12px;
+    background: #ffffff;
+    padding: 12px 16px;
+    cursor: pointer;
+    font-weight: 600;
+    color: #1a0a4e;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.mcq-option-btn:hover {
+    transform: translateY(-2px) scale(1.01);
+    border-color: #7c5cfc;
+    background: #f5f3ff;
+    box-shadow: 0 6px 18px rgba(124, 92, 252, 0.16);
+}
+
+.content::before {
+    content: "";
+    position: fixed;
+    inset: auto 7vw 7vh auto;
+    width: 190px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(33,166,122,0.12), transparent 68%);
+    pointer-events: none;
+}
+
+.feature-choice-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 22px;
+}
+
+.feature-choice-head h1 {
+    font-size: clamp(28px, 4vw, 44px);
+    line-height: 1.05;
+}
+
+.mini-lesson-card {
+    display: grid;
+    place-items: center;
+    gap: 8px;
+    min-width: 138px;
+    padding: 18px;
+    border: 1.5px solid rgba(124, 92, 252, 0.2);
+    border-radius: 16px;
+    color: #6d44f8;
+    background: linear-gradient(135deg, #ffffff, #f5f3ff);
+    box-shadow: 0 14px 34px rgba(124, 92, 252, 0.1);
+    font-weight: 700;
+}
+
+.mini-lesson-card svg {
+    width: 30px;
+    height: 30px;
+    color: #7c5cfc;
+}
+
+.compact-head {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    margin: -18px 0 14px;
+    padding: 14px 18px;
+    border: 1.5px solid rgba(124, 92, 252, 0.16);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 12px 32px rgba(124, 92, 252, 0.08);
+}
+
+.compact-head .head-left {
+    min-width: 0;
+}
+
+.compact-head .font-small {
+    margin: 0 0 5px;
+    font-size: 11px;
+    color: #f43f9a;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.compact-head .font-medium {
+    max-width: 680px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(22px, 3vw, 32px);
+    font-weight: 800;
+    color: #1a0a4e;
+    line-height: 1.1;
+}
+
+.compact-head .head-actions {
+    flex: 0 0 auto;
+}
+
+.compact-head .ghost-btn,
+.compact-head .ghost-link {
+    min-height: 40px;
+    padding: 0 16px;
+}
+
+.chat-window {
+    min-height: 500px;
+    max-height: calc(100vh - 174px);
+}
+
+.mode-grid {
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.mode-card {
+    position: relative;
+    overflow: hidden;
+    min-height: 230px;
+    border-radius: 18px;
+}
+
+.mode-card::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 5px;
+    background: linear-gradient(180deg, #7c5cfc, #f43f9a);
+    opacity: 0.85;
+}
+
+.mode-card:hover svg {
+    color: #f43f9a;
+    transform: rotate(-4deg) scale(1.1);
+}
+
+.mode-card svg {
+    color: #7c5cfc;
+    transition: transform 0.32s ease, color 0.32s ease;
+}
+
+.page-head,
+.learn-head,
+.topic-form,
+.chat-window,
+.mode-card,
+.inside-highlights div,
+.note-editor,
+.note-card {
+    border-color: rgba(124, 92, 252, 0.16);
+}
+
+@media (max-width: 880px) {
+    .feature-choice-head {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .compact-head {
+        position: static;
+        margin-top: 0;
+    }
+
+    .compact-head .font-medium {
+        white-space: normal;
+    }
+
+    .chat-window {
+        min-height: 430px;
+        max-height: none;
+    }
+}
+
+/* Learning layout - fixed full-height flex layout */
+.content.learn-page-content {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    max-height: 100vh;
+    padding: 20px 36px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.learn-page-content .learn-head.compact-head {
+    flex: 0 0 auto;
+    margin: 0 0 14px 0;
+    padding: 14px 20px;
+    border-radius: 12px;
+    transform: none;
+    opacity: 1;
+    max-height: none;
+    pointer-events: auto;
+}
+
+.learn-page-content .roadmap-box {
+    flex: 0 0 auto;
+    margin-bottom: 12px;
+}
+
+.learn-page-content .chat-window {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+}
+
+.learn-page-content .chat-form {
+    flex: 0 0 auto;
+    margin-top: 14px;
+    padding: 8px;
+    border: 1.5px solid rgba(124, 92, 252, 0.2);
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 12px 36px rgba(124, 92, 252, 0.12);
+    backdrop-filter: blur(14px);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.learn-page-content .chat-form:focus-within {
+    border-color: #7c5cfc;
+    box-shadow: 0 16px 44px rgba(124, 92, 252, 0.22), 0 0 0 4px rgba(124, 92, 252, 0.12);
+}
+
+.learn-page-content .chat-form input {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    font-size: 15px;
+    padding: 0 12px;
+}
+
+/* ─── Interactive Roadmap Map ──────────────────────────────────────────────── */
+
+.roadmap-wrapper {
+    flex: 0 0 auto;
+    margin-bottom: 14px;
+}
+
+.content.learn-page-content.is-roadmap-mode {
+    overflow-y: auto;
+    height: auto;
+    min-height: 100vh;
+}
+
+.content.learn-page-content.is-roadmap-mode .roadmap-wrapper {
+    flex: 1 1 auto;
+    margin-bottom: 0;
+}
+
+.roadmap-panel {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), #f7f5fe);
+    border: 1.5px solid rgba(124, 92, 252, 0.22);
+    border-radius: 18px;
+    padding: 16px 20px;
+    box-shadow: 0 12px 34px rgba(124, 92, 252, 0.08);
+    backdrop-filter: blur(16px);
+}
+
+.roadmap-panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.roadmap-header-info {
+    flex: 1;
+    min-width: 260px;
+}
+
+.roadmap-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+.roadmap-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: linear-gradient(135deg, rgba(124, 92, 252, 0.15), rgba(236, 72, 153, 0.15));
+    color: #6d44f8;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(124, 92, 252, 0.2);
+}
+
+.roadmap-badge-pill svg {
+    width: 12px;
+    height: 12px;
+}
+
+.roadmap-step-counter {
+    font-size: 12px;
+    font-weight: 800;
+    color: #7c5cfc;
+}
+
+.roadmap-main-title {
+    font-size: 17px;
+    font-weight: 800;
+    color: #1a0a4e;
+    margin: 3px 0;
+}
+
+.roadmap-hint-text {
+    font-size: 12px;
+    color: #55486e;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+}
+
+.roadmap-hint-text svg {
+    width: 14px;
+    height: 14px;
+    color: #f43f9a;
+    flex-shrink: 0;
+}
+
+.roadmap-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.roadmap-header-actions .secondary-btn,
+.roadmap-header-actions .ghost-btn {
+    padding: 8px 14px;
+    font-size: 12px;
+}
+
+.roadmap-meter-box {
+    margin: 12px 0 14px 0;
+}
+
+.roadmap-carousel-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.roadmap-map-scroller {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-behavior: smooth;
+    padding: 6px 4px 10px 4px;
+    transition: max-height 0.3s ease, opacity 0.25s ease;
+    -webkit-overflow-scrolling: touch;
+}
