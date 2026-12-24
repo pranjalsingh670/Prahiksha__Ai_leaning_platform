@@ -3855,3 +3855,577 @@ textarea:focus {
     transition: max-height 0.3s ease, opacity 0.25s ease;
     -webkit-overflow-scrolling: touch;
 }
+
+.roadmap-map-scroller.is-collapsed {
+    display: none;
+}
+
+.roadmap-carousel-wrapper:has(.roadmap-map-scroller.is-collapsed) .roadmap-nav-arrow {
+    display: none;
+}
+
+.roadmap-nav-arrow {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(124, 92, 252, 0.22);
+    background: #ffffff;
+    color: #5b36f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(124, 92, 252, 0.12);
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 5;
+    padding: 0;
+}
+
+.roadmap-nav-arrow:hover:not(:disabled):not(.is-disabled) {
+    background: linear-gradient(135deg, #7c5cfc, #5b36f5);
+    color: #ffffff;
+    border-color: #5b36f5;
+    transform: scale(1.1);
+    box-shadow: 0 6px 20px rgba(124, 92, 252, 0.28);
+}
+
+.roadmap-nav-arrow:active:not(:disabled):not(.is-disabled) {
+    transform: scale(0.95);
+}
+
+.roadmap-nav-arrow:disabled,
+.roadmap-nav-arrow.is-disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    border-color: rgba(124, 92, 252, 0.1);
+    background: #f8fafc;
+    color: #94a3b8;
+    box-shadow: none;
+    transform: none;
+    pointer-events: none;
+}
+
+.roadmap-nav-arrow svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2.5;
+    transition: transform 0.18s ease;
+}
+
+.roadmap-nav-arrow.arrow-left:hover:not(:disabled) svg {
+    transform: translateX(-2px);
+}
+
+.roadmap-nav-arrow.arrow-right:hover:not(:disabled) svg {
+    transform: translateX(2px);
+}
+
+@media (max-width: 600px) {
+    .roadmap-carousel-wrapper {
+        gap: 6px;
+    }
+    .roadmap-nav-arrow {
+        width: 34px;
+        height: 34px;
+    }
+    .roadmap-nav-arrow svg {
+        width: 17px;
+        height: 17px;
+    }
+}
+
+.roadmap-map-scroller::-webkit-scrollbar {
+    height: 6px;
+}
+
+.roadmap-map-scroller::-webkit-scrollbar-thumb {
+    background: rgba(124, 92, 252, 0.28);
+    border-radius: 999px;
+}
+
+.roadmap-nodes-container {
+    display: flex;
+    align-items: stretch;
+    min-width: min-content;
+    padding: 4px 2px;
+}
+
+.roadmap-node-card {
+    width: 255px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 15px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(124, 92, 252, 0.18);
+    background: #ffffff;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(124, 92, 252, 0.05);
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+}
+
+.roadmap-node-card:hover {
+    transform: translateY(-3px);
+    border-color: #7c5cfc;
+    box-shadow: 0 10px 28px rgba(124, 92, 252, 0.16);
+}
+
+.roadmap-node-card.is-active {
+    background: linear-gradient(135deg, #ffffff, #f7f3ff);
+    border: 2px solid #7c5cfc;
+    box-shadow: 0 8px 26px rgba(124, 92, 252, 0.22);
+}
+
+.roadmap-node-card.is-completed {
+    background: linear-gradient(135deg, #ffffff, #f2fcf6);
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+.roadmap-node-card.is-jumping {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.node-top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.node-number {
+    color: #7c5cfc;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.node-duration {
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-weight: 600;
+}
+
+.node-duration svg {
+    width: 12px;
+    height: 12px;
+}
+
+.node-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #1e1b4b;
+    margin: 0;
+    line-height: 1.3;
+}
+
+.node-desc-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.node-desc {
+    font-size: 12px;
+    color: #55486e;
+    line-height: 1.4;
+    margin: 0;
+}
+
+.node-more-btn {
+    background: none;
+    border: none;
+    padding: 0 4px;
+    color: #7c5cfc;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-block;
+    transition: color 0.15s ease, text-decoration 0.15s ease;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.node-more-btn:hover {
+    color: #5b36f5;
+}
+
+.node-brief-drawer {
+    margin-top: 6px;
+    padding: 8px 10px;
+    background: #fbf9ff;
+    border: 1px solid rgba(124, 92, 252, 0.16);
+    border-radius: 8px;
+}
+
+.brief-drawer-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #4b32c3;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 4px;
+}
+
+.brief-drawer-title svg {
+    width: 13px;
+    height: 13px;
+}
+
+.brief-points-list {
+    margin: 0;
+    padding-left: 15px;
+    font-size: 11px;
+    color: #475569;
+    line-height: 1.45;
+}
+
+.brief-points-list li {
+    margin-bottom: 3px;
+}
+
+.milestone-pass-banner {
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    text-align: center;
+}
+
+.milestone-pass-banner.success {
+    background: #f0fdf4;
+    border: 1.5px solid #86efac;
+}
+
+.milestone-pass-banner.retry {
+    background: #fffbeb;
+    border: 1.5px solid #fde68a;
+}
+
+.roadmap-empty-guide {
+    margin: auto;
+    max-width: 480px;
+    text-align: center;
+    padding: 32px 24px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(245, 243, 255, 0.95));
+    border: 1.5px dashed rgba(124, 92, 252, 0.35);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(124, 92, 252, 0.08);
+}
+
+.roadmap-empty-guide .empty-guide-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 12px auto;
+    border-radius: 50%;
+    background: rgba(124, 92, 252, 0.12);
+    color: #7c5cfc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.roadmap-empty-guide .empty-guide-icon svg {
+    width: 26px;
+    height: 26px;
+}
+
+.roadmap-empty-guide h3 {
+    margin: 0 0 8px 0;
+    color: #1e1b4b;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.roadmap-empty-guide p {
+    margin: 0;
+    color: #55486e;
+    font-size: 13.5px;
+    line-height: 1.5;
+}
+
+.node-sequence-flow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+    padding: 6px 8px;
+    background: #f7f5ff;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #5b4d7c;
+}
+
+.flow-pill {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.flow-pill svg {
+    width: 13px;
+    height: 13px;
+}
+
+.flow-pill.flow-quiz {
+    color: #be185d;
+}
+
+.flow-arrow {
+    width: 12px;
+    height: 12px;
+    color: #9d8ec2;
+}
+
+.node-action-footer {
+    margin-top: 6px;
+}
+
+.node-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    width: 100%;
+    justify-content: center;
+}
+
+.node-status-badge.active {
+    background: #ede7fe;
+    color: #6d44f8;
+    border: 1px solid #ddd6fe;
+}
+
+.node-status-badge.active svg {
+    width: 12px;
+    height: 12px;
+}
+
+.node-status-badge.completed {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.node-status-badge.completed svg {
+    width: 12px;
+    height: 12px;
+}
+
+.node-jump-btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px dashed rgba(124, 92, 252, 0.4);
+    background: transparent;
+    color: #6d44f8;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.node-jump-btn svg {
+    width: 12px;
+    height: 12px;
+}
+
+.node-jump-btn:hover {
+    background: #7c5cfc;
+    color: #ffffff;
+    border-style: solid;
+}
+
+.roadmap-connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 46px;
+    position: relative;
+}
+
+.connector-line {
+    flex: 1;
+    height: 2px;
+    background: rgba(124, 92, 252, 0.25);
+}
+
+.connector-checkpoint {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 1.5px solid #7c5cfc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #be185d;
+    box-shadow: 0 2px 8px rgba(124, 92, 252, 0.15);
+    z-index: 2;
+}
+
+.connector-checkpoint svg {
+    width: 13px;
+    height: 13px;
+}
+
+.roadmap-loading-state {
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.roadmap-loading-state svg {
+    animation: spin 1s linear infinite;
+}
+
+/* ─── Q&A Quick Chips ──────────────────────────────────────────────────────── */
+
+.qa-quick-strip {
+    flex: 0 0 auto;
+    margin-bottom: 12px;
+}
+
+.qa-strip-inner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1.5px solid rgba(124, 92, 252, 0.18);
+    box-shadow: 0 4px 18px rgba(124, 92, 252, 0.06);
+    flex-wrap: wrap;
+}
+
+.qa-strip-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #432874;
+    white-space: nowrap;
+}
+
+.qa-strip-title svg {
+    width: 15px;
+    height: 15px;
+    color: #7c5cfc;
+}
+
+.qa-chips-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.qa-prompt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #f8f6fe, #fdf2f8);
+    border: 1px solid rgba(124, 92, 252, 0.2);
+    color: #3b2075;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.qa-prompt-chip svg {
+    width: 13px;
+    height: 13px;
+    color: #7c5cfc;
+}
+
+.qa-prompt-chip:hover {
+    background: linear-gradient(135deg, #ede7fe, #fce7f3);
+    border-color: #7c5cfc;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(124, 92, 252, 0.14);
+}
+
+/* ─── Deep Learning Mode Transition Overlay ────────────────────────────────── */
+
+.dl-transition-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 7, 34, 0.72);
+    backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.dl-transition-card {
+    background: #ffffff;
+    border-radius: 24px;
+    padding: 36px 40px;
+    text-align: center;
+    max-width: 440px;
+    box-shadow: 0 24px 60px rgba(124, 92, 252, 0.35);
+    border: 1.5px solid rgba(124, 92, 252, 0.25);
+    animation: scaleIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dl-transition-spinner {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #7c5cfc, #ec4899);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 18px auto;
+    animation: pulse 1.4s infinite;
+}
+
+.dl-transition-spinner svg {
+    width: 30px;
+    height: 30px;
+}
+
+.dl-transition-card h3 {
+    margin: 0 0 8px 0;
+    font-size: 21px;
+    font-weight: 800;
+    color: #1a0a4e;
+}
+
+.dl-transition-card p {
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    color: #64748b;
+}
+
+.dl-transition-card strong {
+    display: block;
+    color: #7c5cfc;
+    font-size: 17px;
+    font-weight: 800;
+}
+
+
