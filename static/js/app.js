@@ -535,3 +535,136 @@ function formatTutorText(value) {
     }
     return html;
 }
+
+let lastRecordedPct = null;
+
+function updateMasteryWidget(pctOrLevel, explicitLevel) {
+    const masteryEl = document.querySelector(".mastery");
+    if (!masteryEl) return;
+
+    let level;
+    let pct;
+    if (explicitLevel !== undefined && explicitLevel !== null) {
+        level = Math.max(0.0, Math.min(1.0, parseFloat(explicitLevel)));
+        pct = Math.round(level * 100);
+    } else if (pctOrLevel !== undefined && pctOrLevel !== null) {
+        const val = parseFloat(pctOrLevel);
+        if (val <= 1.0) {
+            level = Math.max(0.0, Math.min(1.0, val));
+            pct = Math.round(level * 100);
+        } else {
+            pct = Math.max(0, Math.min(100, Math.round(val)));
+            level = pct / 100;
+        }
+    } else {
+        return;
+    }
+
+    if (lastRecordedPct === null) {
+        const currentText = masteryEl.querySelector(".mastery-top strong")?.textContent || "";
+        const m = currentText.match(/(\d+)/);
+        if (m) lastRecordedPct = parseInt(m[1], 10);
+    }
+
+    let pulseClass = "";
+    if (lastRecordedPct !== null) {
+        if (pct < lastRecordedPct) {
+            pulseClass = "mastery-pulse-down";
+        } else if (pct > lastRecordedPct) {
+            pulseClass = "mastery-pulse-up";
+        }
+    }
+    lastRecordedPct = pct;
+
+    let levelLabel = "Average";
+    let levelHint = "Growing steadily";
+    let levelIcon = "book-open-check";
+    let levelClass = "level-average";
+
+    if (level < 0.35) {
+        levelLabel = "Newbie";
+        levelHint = "Building foundations";
+        levelIcon = "sprout";
+        levelClass = "level-newbie";
+    } else if (level < 0.70) {
+        levelLabel = "Average";
+        levelHint = "Growing steadily";
+        levelIcon = "book-open-check";
+        levelClass = "level-average";
+    } else {
+        levelLabel = "Expert";
+        levelHint = "Strong mastery";
+        levelIcon = "badge-check";
+        levelClass = "level-expert";
+    }
+
+    // Update mastery container class including pulse animation
+    masteryEl.className = `mastery ${levelClass}${pulseClass ? " " + pulseClass : ""}`;
+    if (pulseClass) {
+        void masteryEl.offsetWidth; // re-flow
+    }
+
+    // Update percentage text
+    const pctStrong = masteryEl.querySelector(".mastery-top strong");
+    if (pctStrong) pctStrong.textContent = `${pct}%`;
+
+    // Update meter bar width with smooth CSS transition
+    const meterSpan = masteryEl.querySelector(".meter span");
+    if (meterSpan) meterSpan.style.width = `${pct}%`;
+
+    // Update badge info & icon
+    const badgeDiv = masteryEl.querySelector(".level-badge");
+    if (badgeDiv) {
+        const labelStrong = badgeDiv.querySelector("strong");
+        if (labelStrong) labelStrong.textContent = levelLabel;
+
+        const hintSmall = badgeDiv.querySelector("small");
+        if (hintSmall) hintSmall.textContent = levelHint;
+
+        const iconEl = badgeDiv.querySelector("i, [data-lucide], svg");
+        if (iconEl) {
+            iconEl.setAttribute("data-lucide", levelIcon);
+            if (window.lucide && typeof window.lucide.createIcons === "function") {
+                window.lucide.createIcons({
+                    root: badgeDiv
+                });
+            }
+        }
+    }
+
+    // Update active past topic pill if present in sidebar
+    const activePill = document.querySelector(".past-topic-item.active .past-topic-pill");
+    if (activePill) {
+        activePill.textContent = `${pct}%`;
+        activePill.className = `past-topic-pill ${pct >= 70 ? 'expert' : (pct >= 35 ? 'average' : 'newbie')}`;
+    }
+}
+
+chatForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message) return;
+    chatInput.value = "";
+    const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+    });
+    const data = await response.json();
+    if (data.redirect) {
+        window.location.href = data.redirect;
+        return;
+    }
+    if (data.quiz) {
+        await openQuiz();
+        return;
+    }
+    if (data.understanding_level !== undefined || data.understanding_pct !== undefined) {
+        updateMasteryWidget(data.understanding_pct, data.understanding_level);
+    }
+    if (data.messages) renderMessages(data.messages, true);
+});
+
+document.querySelector("#quizStart")?.addEventListener("click", openQuiz);
+document.querySelector("#closeQuiz")?.addEventListener("click", () => quizDialog?.close());
+
