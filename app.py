@@ -654,3 +654,397 @@ def _prepare_session(state: dict, response_type: str):
     _record_topic_progress(state, state.get("topic"))
     if response_type != "roadmap":
         _add_message(state, "system", f"Great. Prashiksha will teach {state['topic']} using {response_type} mode.")
+
+
+def _start_initial_lesson(state: dict):
+    agent = _get_agent(state)
+    topic = state.get("topic")
+    mode = state.get("response_type", "explanation")
+
+    if mode == "roadmap":
+        if not state.get("roadmap_data") or not (state.get("roadmap_data") or {}).get("steps"):
+            roadmap = agent.generate_roadmap(topic)
+            state["roadmap_data"] = roadmap
+            state["current_roadmap_step"] = None
+            state["completed_milestones"] = []
+            state["initial_lesson_started"] = True
+            sm = _get_sm()
+            if sm and state.get("session_id"):
+                try:
+                    sm.save_roadmap_steps(state["session_id"], roadmap.get("steps", []))
+                except Exception:
+                    pass
+                finally:
+                    sm.close()
+        return
+
+    if state.get("initial_lesson_started"):
+        return
+
+    state["initial_lesson_started"] = True
+
+    if mode == "qa":
+        user_prompt = f"Essential Questions & Answers on {topic}"
+        try:
+            response = agent.generate_qa_overview(topic)
+        except Exception as error:
+            response = _fallback_lesson(topic, "qa") + _ai_error_text(error)
+
+    elif mode == "summary":
+        user_prompt = f"Quick Summary of {topic}"
+        try:
+            response = agent.generate_summary(topic)
+        except Exception as error:
+            response = _fallback_lesson(topic, "summary") + _ai_error_text(error)
+
+    elif mode == "practice":
+        user_prompt = f"Practice Problems on {topic}"
+        try:
+            response = agent.generate_practice(topic)
+        except Exception as error:
+            response = _fallback_lesson(topic, "practice") + _ai_error_text(error)
+
+    else:
+        user_prompt = f"Please conduct an in-depth, comprehensive conceptual masterclass lesson on: {topic}"
+        try:
+            response = agent.get_response(user_prompt, topic, "explanation", [])
+        except Exception as error:
+            response = _fallback_lesson(topic, "explanation") + _ai_error_text(error)
+
+    if state.get("language") != "en":
+        response = _get_translator().translate(response, state["language"])
+
+    _add_message(state, "user", user_prompt)
+    _add_message(state, "assistant", response)
+    state["section_content"] = state.get("section_content", "") + response
+
+
+@app.get("/learn")
+@login_required
+def learn():
+    state = _state()
+    if not state.get("topic"):
+        return redirect(url_for("topic"))
+    if not state.get("response_type"):
+        return redirect(url_for("mode"))
+    return render_template("learn.html")
+
+
+@app.route("/notes", methods=["GET", "POST"])
+@login_required
+def notes():
+    state = _state()
+    back_url = _note_back_url()
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        content = request.form.get("content", "").strip()
+        category = request.form.get("category", "Concept").strip()
+        topic = request.form.get("topic", "").strip() or state.get("topic") or "General"
+        if title and content:
+            _notes(state).insert(
+                0,
+                {
+                    "id": uuid.uuid4().hex,
+                    "title": title,
+                    "content": content,
+                    "category": category,
+                    "topic": topic,
+                    "created_at": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+                },
+            )
+            _save_state(state)
+            return redirect(url_for("notes", back=back_url))
+        return render_template("notes.html", notes=_notes(state), back_url=back_url, error="Add a title and note content.")
+    return render_template("notes.html", notes=_notes(state), back_url=back_url)
+
+
+@app.post("/notes/<note_id>/edit")
+@login_required
+def edit_note(note_id: str):
+    state = _state()
+    back_url = _note_back_url()
+    data = request.json if request.is_json else request.form
+    title = (data.get("title") or "").strip()
+    content = (data.get("content") or "").strip()
+    category = (data.get("category") or "").strip()
+    target = None
+    for note in _notes(state):
+        if note["id"] == note_id:
+            if title:
+                note["title"] = title
+            if content:
+                note["content"] = content
+            if category:
+                note["category"] = category
+            note["updated_at"] = datetime.now().strftime("%d %b %Y, %I:%M %p")
+            target = note
+            break
+    _save_state(state)
+    if request.is_json:
+        return jsonify({"success": True, "note": target})
+    return redirect(url_for("notes", back=back_url))
+
+
+@app.post("/notes/<note_id>/delete")
+@login_required
+def delete_note(note_id: str):
+    state = _state()
+    back_url = _note_back_url()
+    state["notes"] = [note for note in _notes(state) if note["id"] != note_id]
+    _save_state(state)
+    if request.is_json or request.headers.get("Accept") == "application/json":
+        return jsonify({"success": True, "count": len(state["notes"])})
+    return redirect(url_for("notes", back=back_url))
+
+
+@app.get("/api/notes")
+@login_required
+def api_get_notes():
+    state = _state()
+    return jsonify({"notes": _notes(state), "count": len(_notes(state))})
+
+
+@app.post("/api/notes")
+@login_required
+def api_create_note():
+    state = _state()
+    data = request.json or {}
+    content = data.get("content", "").strip()
+    title = data.get("title", "").strip() or state.get("topic") or "Quick Note"
+    category = data.get("category", "Concept").strip()
+    topic = data.get("topic", "").strip() or state.get("topic") or "General"
+    if not content:
+        return jsonify({"error": "Note content is required."}), 400
+    note = {
+        "id": uuid.uuid4().hex,
+        "title": title,
+        "content": content,
+        "category": category,
+        "topic": topic,
+        "created_at": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+    }
+    _notes(state).insert(0, note)
+    _save_state(state)
+    return jsonify({"note": note, "count": len(_notes(state))})
+
+
+@app.post("/api/notifications/read")
+@login_required
+def api_read_notifications():
+    state = _state()
+    notif_id = (request.json or {}).get("id")
+    notifs = _get_notifications(state)
+    if notif_id:
+        for n in notifs:
+            if n["id"] == notif_id:
+                n["read"] = True
+                break
+    else:
+        for n in notifs:
+            n["read"] = True
+    _save_state(state)
+    unread = sum(1 for n in notifs if not n.get("read"))
+    return jsonify({"success": True, "unread_count": unread})
+
+
+@app.post("/api/notifications/dismiss")
+@login_required
+def api_dismiss_notification():
+    state = _state()
+    notif_id = (request.json or {}).get("id")
+    notifs = _get_notifications(state)
+    if notif_id:
+        state["notifications"] = [n for n in notifs if n["id"] != notif_id]
+    else:
+        state["notifications"] = []
+    _save_state(state)
+    unread = sum(1 for n in state["notifications"] if not n.get("read"))
+    return jsonify({"success": True, "unread_count": unread, "notifications": state["notifications"]})
+
+
+@app.post("/api/lesson/start")
+@login_required
+def api_start_lesson():
+    state = _state()
+    if not state.get("topic") or not state.get("response_type"):
+        return jsonify({"error": "Choose a topic and mode first."}), 400
+    _start_initial_lesson(state)
+    _save_state(state)
+    return jsonify(
+        {
+            "messages": state.get("chat_history", []),
+            "roadmap_data": state.get("roadmap_data"),
+            "current_roadmap_step": state.get("current_roadmap_step"),
+            "completed_milestones": state.get("completed_milestones", []),
+        }
+    )
+
+
+@app.post("/api/chat")
+@login_required
+def api_chat():
+    state = _state()
+    user_input = (request.json or {}).get("message", "").strip()
+    if not user_input:
+        return jsonify({"error": "Message is required."}), 400
+
+    lower = user_input.lower()
+    _add_message(state, "user", user_input)
+    if any(token in lower for token in ["end session", "finish", "goodbye", "bye", "done learning"]):
+        _save_state(state)
+        return jsonify({"redirect": url_for("journey")})
+    if any(token in lower for token in ["quiz", "test me", "flashcard", "test myself"]):
+        _save_state(state)
+        return jsonify({"quiz": True})
+
+    agent = _get_agent(state)
+    history = state.get("chat_history", [])[:-1]
+    try:
+        response = agent.get_response(user_input, state["topic"], state["response_type"], history)
+    except Exception as error:
+        response = _fallback_lesson(state["topic"], state["response_type"]) + _ai_error_text(error)
+    if state.get("language") != "en":
+        response = _get_translator().translate(response, state["language"])
+
+    _add_message(state, "assistant", response)
+    state["section_content"] = state.get("section_content", "") + "\n" + response
+    assistant_count = sum(1 for msg in state.get("chat_history", []) if msg.get("role") == "assistant")
+    if assistant_count and assistant_count % 3 == 0:
+        _add_message(state, "system", "You have covered a useful chunk. Try a quick flashcard check when ready.")
+
+    # Real-time understanding sync with agent's evaluated understanding level
+    state["understanding_level"] = agent.understanding_level
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            sm.update_understanding(
+                state["session_id"],
+                state["understanding_level"],
+                state["user"]["id"],
+                state["topic"]
+            )
+        except Exception:
+            pass
+        finally:
+            sm.close()
+    _record_topic_progress(state, state.get("topic"), state.get("understanding_level"))
+
+    _save_state(state)
+    return jsonify({
+        "messages": state["chat_history"],
+        "can_quiz": len(state.get("section_content", "")) > 300,
+        "understanding_level": state["understanding_level"],
+        "understanding_pct": round(state["understanding_level"] * 100),
+    })
+
+
+@app.route("/roadmap/jump/<int:step_idx>", methods=["GET", "POST"])
+@login_required
+def roadmap_jump_route(step_idx: int):
+    state = _state()
+    steps = (state.get("roadmap_data") or {}).get("steps", [])
+    if steps and 0 <= step_idx < len(steps):
+        state["current_roadmap_step"] = step_idx
+        step = steps[step_idx]
+        agent = _get_agent(state)
+        topic = state.get("topic")
+
+        try:
+            lesson_text = agent.teach_roadmap_step(topic, step, step_idx, len(steps))
+        except Exception as error:
+            lesson_text = (
+                f"# 🌟 Deep Learning: Milestone {step.get('step', step_idx + 1)} - {step.get('title')}\n\n"
+                f"{step.get('content', '')}\n\n"
+                f"💡 **Flashcard Checkpoint:** Click the **Flashcards** button above. Score at least **70%** on the flashcards to complete this milestone on your roadmap!"
+            ) + _ai_error_text(error)
+
+        if state.get("language") != "en":
+            lesson_text = _get_translator().translate(lesson_text, state["language"])
+
+        state["current_flashcards"] = []
+        state["current_card_idx"] = 0
+        state["quiz_answers"] = []
+
+        # Open in Deep Learning mode for this milestone
+        state["response_type"] = "explanation"
+        state["active_roadmap_milestone"] = step_idx
+        state["initial_lesson_started"] = True
+        state["chat_history"] = []
+        user_note = f"Start Deep Learning: Milestone {step.get('step', step_idx + 1)} - {step.get('title')}"
+        _add_message(state, "user", user_note)
+        _add_message(state, "assistant", lesson_text)
+        state["section_content"] = lesson_text
+
+        sm = _get_sm()
+        if sm and state.get("session_id"):
+            try:
+                sm.update_session_mode(state["session_id"], "explanation")
+            except Exception:
+                pass
+            finally:
+                sm.close()
+
+        _save_state(state)
+    return redirect(url_for("learn"))
+
+
+@app.post("/api/roadmap/jump")
+@login_required
+def api_roadmap_jump():
+    state = _state()
+    data = request.json or {}
+    target_idx = int(data.get("step_index", 0))
+    steps = (state.get("roadmap_data") or {}).get("steps", [])
+    if not steps or target_idx < 0 or target_idx >= len(steps):
+        return jsonify({"error": "Invalid milestone index."}), 400
+
+    state["current_roadmap_step"] = target_idx
+    step = steps[target_idx]
+    agent = _get_agent(state)
+    topic = state.get("topic")
+
+    try:
+        lesson_text = agent.teach_roadmap_step(topic, step, target_idx, len(steps))
+    except Exception as error:
+        lesson_text = (
+            f"# 🌟 Deep Learning: Milestone {step.get('step', target_idx + 1)} - {step.get('title')}\n\n"
+            f"{step.get('content', '')}\n\n"
+            f"💡 **Flashcard Checkpoint:** Click the **Flashcards** button above. Score at least **70%** on the flashcards to complete this milestone on your roadmap!"
+        ) + _ai_error_text(error)
+
+    if state.get("language") != "en":
+        lesson_text = _get_translator().translate(lesson_text, state["language"])
+
+    state["current_flashcards"] = []
+    state["current_card_idx"] = 0
+    state["quiz_answers"] = []
+
+    # Transition into deep learning (explanation) mode for this topic milestone
+    state["response_type"] = "explanation"
+    state["active_roadmap_milestone"] = target_idx
+    state["initial_lesson_started"] = True
+    state["chat_history"] = []
+    user_note = f"Start Deep Learning: Milestone {step.get('step', target_idx + 1)} - {step.get('title')}"
+    _add_message(state, "user", user_note)
+    _add_message(state, "assistant", lesson_text)
+    state["section_content"] = lesson_text
+
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            sm.update_session_mode(state["session_id"], "explanation")
+        except Exception:
+            pass
+        finally:
+            sm.close()
+
+    _save_state(state)
+    return jsonify({
+        "success": True,
+        "redirect": url_for("learn"),
+        "messages": state.get("chat_history", []),
+        "current_roadmap_step": state["current_roadmap_step"],
+        "completed_milestones": state.get("completed_milestones", []),
+        "roadmap_data": state.get("roadmap_data"),
+        "step_title": step.get("title"),
+    })
