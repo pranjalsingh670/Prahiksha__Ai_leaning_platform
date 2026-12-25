@@ -1048,3 +1048,308 @@ def api_roadmap_jump():
         "roadmap_data": state.get("roadmap_data"),
         "step_title": step.get("title"),
     })
+
+
+@app.route("/api/roadmap/view", methods=["GET", "POST"])
+@login_required
+def api_roadmap_view():
+    state = _state()
+    state["response_type"] = "roadmap"
+    _save_state(state)
+    if request.is_json:
+        return jsonify({"success": True, "redirect": url_for("learn")})
+    return redirect(url_for("learn"))
+
+
+@app.post("/api/roadmap/complete")
+@login_required
+def complete_roadmap_step():
+    state = _state()
+    steps = (state.get("roadmap_data") or {}).get("steps", [])
+    current = state.get("current_roadmap_step")
+    topic = state.get("topic")
+
+    if current is None or current < 0:
+        next_idx = 0
+    else:
+        next_idx = current + 1
+
+    if next_idx < len(steps):
+        if current is not None and current >= 0:
+            sm = _get_sm()
+            if sm and state.get("session_id"):
+                try:
+                    sm.complete_roadmap_step(state["session_id"], current + 1)
+                except Exception:
+                    pass
+                finally:
+                    sm.close()
+
+        state["current_roadmap_step"] = next_idx
+        next_step = steps[next_idx]
+        agent = _get_agent(state)
+        try:
+            lesson_text = agent.teach_roadmap_step(topic, next_step, next_idx, len(steps))
+        except Exception as error:
+            lesson_text = (
+                f"### 📍 Milestone {next_step.get('step', next_idx + 1)}: {next_step.get('title')}\n\n"
+                f"{next_step.get('content', '')}\n\n"
+                f"💡 *Next step in sequence:* Try the **Flashcards Check** below to test your grasp on this milestone!"
+            ) + _ai_error_text(error)
+
+        if state.get("language") != "en":
+            lesson_text = _get_translator().translate(lesson_text, state["language"])
+
+        state["current_flashcards"] = []
+        state["current_card_idx"] = 0
+        state["quiz_answers"] = []
+
+        if current is not None and current >= 0:
+            _add_message(state, "system", f"🎉 Milestone {current + 1} completed! Moving to Milestone {next_idx + 1}: {next_step.get('title')}")
+        else:
+            _add_message(state, "user", f"Studying Milestone 1: {next_step.get('title')}")
+        _add_message(state, "assistant", lesson_text)
+        state["section_content"] = lesson_text
+    else:
+        _add_message(state, "system", f"🏆 Congratulations! You have completed all {len(steps)} milestones in the {topic} roadmap! You can review past milestones, test yourself with flashcards, or end the session to view your journey summary.")
+
+    _save_state(state)
+    return jsonify({
+        "success": True,
+        "messages": state.get("chat_history", []),
+        "current_roadmap_step": state.get("current_roadmap_step"),
+        "roadmap_data": state.get("roadmap_data"),
+        "all_completed": state.get("current_roadmap_step") is not None and state.get("current_roadmap_step") >= len(steps),
+    })
+
+
+@app.post("/api/quiz/start")
+@login_required
+def start_quiz():
+    state = _state()
+    state["current_flashcards"] = []
+    state["current_card_idx"] = 0
+    state["quiz_answers"] = []
+
+    topic_for_quiz = state.get("topic", "General")
+    if state.get("response_type") == "roadmap" and state.get("roadmap_data"):
+        steps = state["roadmap_data"].get("steps", [])
+        curr = state.get("current_roadmap_step")
+        if curr is not None and 0 <= curr < len(steps):
+            topic_for_quiz = f"{state['topic']} - {steps[curr].get('title', '')}"
+
+    try:
+        cards = _get_agent(state).generate_flashcards(topic_for_quiz, state.get("section_content", ""))
+    except Exception:
+        cards = []
+    if not cards:
+        cards = _fallback_cards(state.get("topic", "General"))
+    state["current_flashcards"] = cards
+    _save_state(state)
+    return jsonify(_quiz_payload(state))
+
+
+@app.post("/api/quiz/answer")
+@login_required
+def answer_quiz():
+    state = _state()
+    raw_answer = (request.json or {}).get("answer", "")
+    raw_answers = (request.json or {}).get("answers", [])
+    skip = bool((request.json or {}).get("skip"))
+    cards = state.get("current_flashcards", [])
+    idx = state.get("current_card_idx", 0)
+    if idx >= len(cards):
+        return jsonify(_quiz_payload(state))
+
+    card = cards[idx]
+    card_type = card.get("type", "mcq")
+    is_multiple = (
+        card_type in ("multiple", "multi_select")
+        or isinstance(card.get("answer"), list)
+        or bool(card.get("is_multiple"))
+    )
+
+    if skip:
+        result = {
+            "is_correct": False,
+            "score": 0.0,
+            "feedback": "Skipped.",
+            "explanation": card.get("explanation") or str(card.get("answer")) or "Skipped question.",
+        }
+    elif is_multiple:
+        import re
+        raw_correct = card.get("answer", [])
+        if isinstance(raw_correct, list):
+            correct_set = set()
+            for x in raw_correct:
+                m = re.match(r"^([A-D])", str(x).strip().upper())
+                correct_set.add(m.group(1) if m else str(x).strip().upper())
+        elif isinstance(raw_correct, str):
+            correct_set = set(re.findall(r"\b([A-D])\b", raw_correct.upper()))
+            if not correct_set:
+                correct_set = set(re.findall(r"([A-D])", raw_correct.upper()))
+        else:
+            correct_set = set()
+
+        user_input_list = raw_answers if isinstance(raw_answers, list) and raw_answers else [raw_answer] if raw_answer else []
+        user_set = set()
+        for item in user_input_list:
+            if isinstance(item, str):
+                letters = re.findall(r"([A-D])", item.upper())
+                user_set.update(letters)
+
+        is_correct = (user_set == correct_set) and len(correct_set) > 0
+        if is_correct:
+            score = 1.0
+            feedback = "Excellent! All correct options selected."
+        else:
+            correct_selected = len(user_set.intersection(correct_set))
+            wrong_selected = len(user_set - correct_set)
+            total_correct = max(len(correct_set), 1)
+            raw_score = max(0.0, (correct_selected - 0.5 * wrong_selected) / total_correct)
+            score = round(raw_score, 2)
+            feedback = "Partially correct." if score > 0 else "Incorrect."
+
+        result = {
+            "is_correct": is_correct,
+            "score": score,
+            "feedback": feedback,
+            "explanation": card.get("explanation") or f"The correct options are: {', '.join(sorted(correct_set))}.",
+        }
+    elif card_type == "mcq":
+        # MCQ local grading - strictly 1 option
+        import re
+        raw_ans = str(card.get("answer", "")).strip().upper()
+        match_c = re.match(r"^([A-D])", raw_ans)
+        correct_letter = match_c.group(1) if match_c else raw_ans
+
+        user_match = re.match(r"^([A-D])", str(raw_answer).strip().upper())
+        user_letter = user_match.group(1) if user_match else str(raw_answer).strip().upper()
+
+        is_correct = (user_letter == correct_letter)
+        score = 1.0 if is_correct else 0.0
+        result = {
+            "is_correct": is_correct,
+            "score": score,
+            "feedback": "Correct!" if is_correct else "Incorrect.",
+            "explanation": card.get("explanation") or f"The correct answer is {correct_letter}.",
+        }
+    else:
+        try:
+            result = _get_agent(state).evaluate_answer(card["question"], card["answer"], str(raw_answer))
+        except Exception:
+            score = 1.0 if raw_answer and any(word in str(raw_answer).lower() for word in str(card.get("answer", "")).lower().split()[:4]) else 0.4
+            result = {
+                "is_correct": score >= 0.6,
+                "score": score,
+                "feedback": "Nice effort." if score >= 0.6 else "Good attempt. Review the sample answer once.",
+                "explanation": card.get("answer", ""),
+            }
+
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            stored_correct = ", ".join(card["answer"]) if isinstance(card.get("answer"), list) else str(card.get("answer", ""))
+            stored_user = ", ".join(raw_answers) if isinstance(raw_answers, list) and raw_answers else str(raw_answer)
+            sm.save_quiz_attempt(
+                state["session_id"],
+                card.get("topic", state["topic"]),
+                card["question"],
+                stored_correct,
+                stored_user,
+                result.get("is_correct", False),
+                result.get("score", 0.0),
+            )
+        except Exception:
+            pass
+        finally:
+            sm.close()
+
+    agent = _get_agent(state)
+    card_score = result.get("score", 0.0)
+    # Adjust understanding level immediately in real time on this card attempt
+    agent.adjust_understanding_from_card(card_score)
+    state["understanding_level"] = agent.understanding_level
+
+    state.setdefault("quiz_answers", []).append({"card": card, **result})
+    state["current_card_idx"] = idx + 1
+    if state["current_card_idx"] >= len(cards):
+        scores = [item.get("score", 0.0) for item in state.get("quiz_answers", [])]
+        total = len(state.get("quiz_answers", []))
+        avg = sum(scores) / max(total, 1)
+        score_pct = round(avg * 100)
+
+        # If learning a roadmap milestone, mark milestone as completed ONLY if score >= 70%
+        curr_step = state.get("current_roadmap_step")
+        if curr_step is not None:
+            completed = state.setdefault("completed_milestones", [])
+            if score_pct >= 70:
+                if curr_step not in completed:
+                    completed.append(curr_step)
+                    completed.sort()
+                    sm = _get_sm()
+                    if sm and state.get("session_id"):
+                        try:
+                            sm.complete_roadmap_step(state["session_id"], curr_step + 1)
+                        except Exception:
+                            pass
+                        finally:
+                            sm.close()
+
+        state["understanding_level"] = agent.update_understanding(scores)
+
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            sm.update_understanding(
+                state["session_id"],
+                state["understanding_level"],
+                state["user"]["id"],
+                state["topic"]
+            )
+        except Exception:
+            pass
+        finally:
+            sm.close()
+    _record_topic_progress(state, state.get("topic"), state.get("understanding_level"))
+
+    _save_state(state)
+    payload = _quiz_payload(state)
+    payload["last_result"] = result
+    payload["answered_card"] = card
+    payload["user_answer"] = raw_answers if raw_answers else raw_answer
+    return jsonify(payload)
+
+
+def _quiz_payload(state: dict) -> dict:
+    cards = state.get("current_flashcards", [])
+    idx = state.get("current_card_idx", 0)
+    answers = state.get("quiz_answers", [])
+    understanding_pct = round(state.get("understanding_level", 0.5) * 100)
+    understanding_lvl = state.get("understanding_level", 0.5)
+
+    if idx >= len(cards) and cards:
+        total = len(answers)
+        avg = sum(item.get("score", 0) for item in answers) / max(total, 1)
+        score_pct = round(avg * 100)
+        return {
+            "done": True,
+            "total": total,
+            "correct": sum(1 for item in answers if item.get("is_correct")),
+            "score": score_pct,
+            "passed_70": score_pct >= 70,
+            "is_roadmap": state.get("response_type") == "roadmap" or state.get("current_roadmap_step") is not None,
+            "current_roadmap_step": state.get("current_roadmap_step"),
+            "completed_milestones": state.get("completed_milestones", []),
+            "roadmap_data": state.get("roadmap_data"),
+            "understanding": understanding_pct,
+            "understanding_level": understanding_lvl,
+        }
+    return {
+        "done": False,
+        "index": idx,
+        "total": len(cards),
+        "card": cards[idx] if idx < len(cards) else None,
+        "understanding": understanding_pct,
+        "understanding_level": understanding_lvl,
+    }
