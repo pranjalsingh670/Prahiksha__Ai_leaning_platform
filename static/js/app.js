@@ -668,3 +668,421 @@ chatForm?.addEventListener("submit", async (event) => {
 document.querySelector("#quizStart")?.addEventListener("click", openQuiz);
 document.querySelector("#closeQuiz")?.addEventListener("click", () => quizDialog?.close());
 
+async function openQuiz() {
+    if (!quizDialog || !quizBody) return;
+    quizBody.innerHTML = "<p>Preparing flashcards...</p>";
+    quizDialog.showModal();
+    const response = await fetch("/api/quiz/start", { method: "POST" });
+    renderQuiz(await response.json());
+}
+
+function renderQuiz(data) {
+    if (!quizBody) return;
+    if (data && (data.understanding !== undefined || data.understanding_level !== undefined)) {
+        updateMasteryWidget(data.understanding, data.understanding_level);
+    }
+    if (data.done) {
+        const isRoadmap = Boolean(data.is_roadmap || document.querySelector("#roadmapWrapper"));
+        const score = data.score !== undefined ? data.score : 0;
+        const passed70 = score >= 70;
+
+        let statusBanner = "";
+        let actionButtons = "";
+
+        if (isRoadmap) {
+            if (data.roadmap_data) {
+                renderRoadmap(data.roadmap_data, data.current_roadmap_step, data.completed_milestones);
+            }
+            if (passed70) {
+                statusBanner = `
+                    <div class="milestone-pass-banner success">
+                        <div style="font-size: 32px; margin-bottom: 6px;">🎉</div>
+                        <strong style="font-size: 18px; color: #15803d;">Milestone Completed!</strong>
+                        <p style="margin: 6px 0 0 0; color: #166534; font-size: 14px;">
+                            You scored <strong>${score}%</strong> (&ge;70% required). This milestone is now marked completed on your roadmap!
+                        </p>
+                    </div>
+                `;
+                actionButtons = `
+                    <button class="primary-btn" type="button" id="returnRoadmapBtn"><i data-lucide="map"></i> Return to Roadmap</button>
+                    <button class="secondary-btn" type="button" id="closeQuizDone">Continue Learning Here</button>
+                `;
+            } else {
+                statusBanner = `
+                    <div class="milestone-pass-banner retry">
+                        <div style="font-size: 32px; margin-bottom: 6px;">⚠️</div>
+                        <strong style="font-size: 18px; color: #b45309;">Milestone Incomplete</strong>
+                        <p style="margin: 6px 0 0 0; color: #92400e; font-size: 14px;">
+                            You scored <strong>${score}%</strong>. A score of at least <strong>70%</strong> is required to mark this milestone completed in the roadmap.
+                        </p>
+                    </div>
+                `;
+                actionButtons = `
+                    <button class="secondary-btn" type="button" id="retryQuizBtn"><i data-lucide="rotate-ccw"></i> Retake Flashcards</button>
+                    <button class="ghost-btn" type="button" id="closeQuizDone">Review Lesson First</button>
+                `;
+            }
+        } else {
+            statusBanner = `
+                <div style="font-size: 32px; margin-bottom: 8px;">🎉</div>
+                <strong style="font-size: 18px; color: #1a0a4e;">Flashcard Session Complete!</strong>
+            `;
+            actionButtons = `
+                <button class="primary-btn" type="button" id="closeQuizDone">Continue Learning</button>
+            `;
+        }
+
+        quizBody.innerHTML = `
+            <div class="quiz-question" style="text-align: center; padding: 24px;">
+                ${statusBanner}
+                <div style="display: flex; justify-content: center; gap: 20px; margin: 16px 0;">
+                    <div><strong>${data.correct}/${data.total}</strong><br><small style="color: var(--muted)">Correct</small></div>
+                    <div><strong style="color: ${passed70 ? '#15803d' : '#b45309'}">${score}%</strong><br><small style="color: var(--muted)">Score</small></div>
+                    <div><strong>${data.understanding}%</strong><br><small style="color: var(--muted)">Mastery</small></div>
+                </div>
+            </div>
+            <div class="quiz-actions" style="justify-content: center; gap: 12px; margin-top: 14px;">
+                ${actionButtons}
+            </div>
+        `;
+        document.querySelector("#closeQuizDone")?.addEventListener("click", () => {
+            quizDialog?.close();
+        });
+        document.querySelector("#retryQuizBtn")?.addEventListener("click", () => {
+            openQuiz();
+        });
+        document.querySelector("#returnRoadmapBtn")?.addEventListener("click", async () => {
+            quizDialog?.close();
+            try {
+                const res = await fetch("/api/roadmap/view", { method: "POST" });
+                const rData = await res.json();
+                if (rData.redirect) {
+                    window.location.href = rData.redirect;
+                    return;
+                }
+            } catch (err) {
+                window.location.href = "/learn";
+            }
+        });
+        lucide.createIcons();
+        return;
+    }
+    if (!data.card) {
+        quizBody.innerHTML = "<p>Prashiksha could not create flashcards yet. Learn a little more, then try again.</p>";
+        return;
+    }
+
+    const card = data.card;
+    const isMcq = Boolean(card.options && card.options.length > 0);
+
+    // Parse correct answers
+    let correctLetters = [];
+    if (Array.isArray(card.answer)) {
+        correctLetters = card.answer.map(a => {
+            const m = String(a).trim().toUpperCase().match(/^([A-D])/);
+            return m ? m[1] : String(a).trim().toUpperCase();
+        });
+    } else if (typeof card.answer === "string") {
+        const matches = card.answer.toUpperCase().match(/\b([A-D])\b/g);
+        if (matches && (matches.length > 1 || card.type === "multiple" || card.is_multiple)) {
+            correctLetters = matches;
+        } else {
+            const singleMatch = card.answer.match(/^([A-D])/i);
+            correctLetters = [singleMatch ? singleMatch[1].toUpperCase() : card.answer.trim().toUpperCase()];
+        }
+    }
+    // Remove duplicates
+    correctLetters = Array.from(new Set(correctLetters)).filter(Boolean);
+
+    const isMultiple = isMcq && (
+        card.type === "multiple" ||
+        card.type === "multi_select" ||
+        Boolean(card.is_multiple) ||
+        correctLetters.length > 1
+    );
+
+    let optionsHtml = "";
+    if (isMcq) {
+        if (isMultiple) {
+            optionsHtml = `
+                <div class="mcq-options is-multiple-options" id="mcqOptionsContainer">
+                    ${card.options.map(opt => `
+                        <button class="mcq-option-btn multi-select-btn" type="button" data-val="${escapeHtml(opt)}">
+                            <span class="mcq-select-indicator checkbox">
+                                <i data-lucide="check" style="width: 13px; height: 13px;"></i>
+                            </span>
+                            <span class="mcq-opt-text">${escapeHtml(opt)}</span>
+                        </button>
+                    `).join("")}
+                </div>
+                <div style="margin-top: 14px; display: flex; justify-content: flex-end;" id="multiSubmitWrapper">
+                    <button class="primary-btn" id="submitMultiBtn" type="button" style="gap: 8px;">
+                        <i data-lucide="check-circle" style="width: 16px; height: 16px;"></i>
+                        <span>Submit Answer</span>
+                    </button>
+                </div>
+            `;
+        } else {
+            optionsHtml = `
+                <div class="mcq-options" id="mcqOptionsContainer">
+                    ${card.options.map(opt => `
+                        <button class="mcq-option-btn single-select-btn" type="button" data-val="${escapeHtml(opt)}">
+                            <span class="mcq-select-indicator radio"></span>
+                            <span class="mcq-opt-text">${escapeHtml(opt)}</span>
+                        </button>
+                    `).join("")}
+                </div>
+            `;
+        }
+    } else {
+        optionsHtml = `
+            <div style="width: 100%;">
+                <textarea id="quizAnswer" placeholder="Type your answer here..."></textarea>
+                <button class="primary-btn" id="submitTextQuiz" type="button" style="margin-top: 10px;">Submit Answer</button>
+            </div>
+        `;
+    }
+
+    quizBody.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+            <p class="eyebrow" style="margin: 0;">Question ${data.index + 1} of ${data.total}</p>
+            ${isMcq ? (isMultiple ? `
+                <span class="quiz-type-badge multiple">
+                    <i data-lucide="check-square" style="width: 13px; height: 13px;"></i>
+                    <span>Multiple Option &bull; Select all that apply</span>
+                </span>
+            ` : `
+                <span class="quiz-type-badge single">
+                    <i data-lucide="disc" style="width: 13px; height: 13px;"></i>
+                    <span>Single Option &bull; 1 correct answer</span>
+                </span>
+            `) : ""}
+        </div>
+        <div class="quiz-question">${escapeHtml(card.question)}</div>
+
+        <div class="quiz-content-layout" id="quizContentLayout">
+            ${optionsHtml}
+            <div class="quiz-explanation-panel" id="quizExplanationPanel">
+                <div class="quiz-explanation-head">
+                    <i data-lucide="info" style="width: 16px; height: 16px;"></i>
+                    <span>Explanation</span>
+                </div>
+                <div class="quiz-explanation-text" id="quizExplanationText"></div>
+            </div>
+        </div>
+
+        <div class="quiz-actions" id="quizFooterActions" style="display: none; align-items: center; justify-content: space-between; margin-top: 16px;">
+            <button class="ghost-btn" id="showExplanationBtn" type="button" style="gap: 8px;">
+                <i data-lucide="help-circle" style="width: 16px; height: 16px;"></i>
+                <span>Explanation</span>
+            </button>
+            <button class="primary-btn" id="nextQuizBtn" type="button" style="gap: 8px;">
+                <span>${data.index + 1 === data.total ? "Finish Flashcards" : "Next Question"}</span>
+                <i data-lucide="arrow-right" style="width: 16px; height: 16px;"></i>
+            </button>
+        </div>
+    `;
+
+    lucide.createIcons();
+    renderMathInElementSafe(quizBody);
+
+    if (isMcq && isMultiple) {
+        let answered = false;
+        let answerPromise = null;
+
+        document.querySelectorAll(".mcq-option-btn.multi-select-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (answered) return;
+                btn.classList.toggle("is-selected");
+                const count = document.querySelectorAll(".mcq-option-btn.multi-select-btn.is-selected").length;
+                const submitBtn = document.querySelector("#submitMultiBtn");
+                if (submitBtn) {
+                    submitBtn.innerHTML = `
+                        <i data-lucide="check-circle" style="width: 16px; height: 16px;"></i>
+                        <span>Submit Answer ${count > 0 ? `(${count} selected)` : ""}</span>
+                    `;
+                    lucide.createIcons();
+                }
+            });
+        });
+
+        const submitBtn = document.querySelector("#submitMultiBtn");
+        submitBtn?.addEventListener("click", () => {
+            if (answered) return;
+            const selectedBtns = Array.from(document.querySelectorAll(".mcq-option-btn.multi-select-btn.is-selected"));
+            if (selectedBtns.length === 0) {
+                alert("Please select at least one option before submitting.");
+                return;
+            }
+            answered = true;
+            submitBtn.style.display = "none";
+
+            const selectedVals = selectedBtns.map(b => b.getAttribute("data-val") || "");
+            const selectedLetters = selectedVals.map(val => {
+                const m = val.match(/^([A-D])/i);
+                return m ? m[1].toUpperCase() : val.trim().toUpperCase();
+            });
+
+            answerPromise = fetch("/api/quiz/answer", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ answer: selectedLetters.join(", "), answers: selectedLetters, skip: false }),
+            }).then(r => r.json());
+
+            answerPromise.then(resData => {
+                if (resData && (resData.understanding !== undefined || resData.understanding_level !== undefined)) {
+                    updateMasteryWidget(resData.understanding, resData.understanding_level);
+                }
+            });
+
+            // Highlight options:
+            // Any option in correctLetters gets opt-correct
+            // Any selected option NOT in correctLetters gets opt-wrong
+            document.querySelectorAll(".mcq-option-btn.multi-select-btn").forEach(b => {
+                b.disabled = true;
+                const optVal = b.getAttribute("data-val") || "";
+                const matchOpt = optVal.match(/^([A-D])/i);
+                const optLetter = matchOpt ? matchOpt[1].toUpperCase() : optVal.trim().toUpperCase();
+
+                if (correctLetters.includes(optLetter)) {
+                    b.classList.add("opt-correct");
+                } else if (b.classList.contains("is-selected")) {
+                    b.classList.add("opt-wrong");
+                }
+            });
+
+            // Display action buttons: Explanation & Next
+            const footerActions = document.querySelector("#quizFooterActions");
+            if (footerActions) footerActions.style.display = "flex";
+
+            // Setup explanation button toggle
+            const explanationBtn = document.querySelector("#showExplanationBtn");
+            const explanationPanel = document.querySelector("#quizExplanationPanel");
+            const explanationText = document.querySelector("#quizExplanationText");
+            const contentLayout = document.querySelector("#quizContentLayout");
+
+            const explanationContent = card.explanation || `The correct options are: ${correctLetters.join(", ")}.`;
+            if (explanationText) {
+                explanationText.innerHTML = formatMathFallback(escapeHtml(explanationContent));
+                renderMathInElementSafe(explanationText);
+            }
+
+            explanationBtn?.addEventListener("click", () => {
+                if (!explanationPanel) return;
+                const isVisible = explanationPanel.classList.contains("is-visible");
+                if (isVisible) {
+                    explanationPanel.classList.remove("is-visible");
+                    contentLayout?.classList.remove("has-explanation");
+                } else {
+                    explanationPanel.classList.add("is-visible");
+                    contentLayout?.classList.add("has-explanation");
+                }
+            });
+
+            const nextBtn = document.querySelector("#nextQuizBtn");
+            nextBtn?.addEventListener("click", async () => {
+                nextBtn.disabled = true;
+                nextBtn.innerHTML = "Loading...";
+                const nextData = await answerPromise;
+                renderQuiz(nextData);
+            });
+        });
+
+    } else if (isMcq && !isMultiple) {
+        let answered = false;
+        const targetCorrect = correctLetters[0] || "A";
+
+        document.querySelectorAll(".mcq-option-btn.single-select-btn").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                if (answered) return;
+                answered = true;
+
+                const selectedVal = btn.getAttribute("data-val") || "";
+                const matchSelected = selectedVal.match(/^([A-D])/i);
+                const selectedLetter = matchSelected ? matchSelected[1].toUpperCase() : selectedVal.trim().toUpperCase();
+
+                const answerPromise = fetch("/api/quiz/answer", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ answer: selectedVal, skip: false }),
+                }).then(r => r.json());
+
+                answerPromise.then(resData => {
+                    if (resData && (resData.understanding !== undefined || resData.understanding_level !== undefined)) {
+                        updateMasteryWidget(resData.understanding, resData.understanding_level);
+                    }
+                });
+
+                // Highlight options: STRICT letter matching, NO substring inclusion
+                document.querySelectorAll(".mcq-option-btn.single-select-btn").forEach(b => {
+                    b.disabled = true;
+                    const optVal = b.getAttribute("data-val") || "";
+                    const matchOpt = optVal.match(/^([A-D])/i);
+                    const optLetter = matchOpt ? matchOpt[1].toUpperCase() : optVal.trim().toUpperCase();
+
+                    if (optLetter === targetCorrect) {
+                        b.classList.add("opt-correct");
+                    } else if (b === btn) {
+                        b.classList.add("opt-wrong");
+                    }
+                });
+
+                // Display action buttons: Explanation & Next
+                const footerActions = document.querySelector("#quizFooterActions");
+                if (footerActions) footerActions.style.display = "flex";
+
+                // Setup explanation button toggle
+                const explanationBtn = document.querySelector("#showExplanationBtn");
+                const explanationPanel = document.querySelector("#quizExplanationPanel");
+                const explanationText = document.querySelector("#quizExplanationText");
+                const contentLayout = document.querySelector("#quizContentLayout");
+
+                const explanationContent = card.explanation || `The correct option is ${targetCorrect}.`;
+                if (explanationText) {
+                    explanationText.innerHTML = formatMathFallback(escapeHtml(explanationContent));
+                    renderMathInElementSafe(explanationText);
+                }
+
+                explanationBtn?.addEventListener("click", () => {
+                    if (!explanationPanel) return;
+                    const isVisible = explanationPanel.classList.contains("is-visible");
+                    if (isVisible) {
+                        explanationPanel.classList.remove("is-visible");
+                        contentLayout?.classList.remove("has-explanation");
+                    } else {
+                        explanationPanel.classList.add("is-visible");
+                        contentLayout?.classList.add("has-explanation");
+                    }
+                });
+
+                // Next button loads next card seamlessly without reloading
+                const nextBtn = document.querySelector("#nextQuizBtn");
+                nextBtn?.addEventListener("click", async () => {
+                    nextBtn.disabled = true;
+                    nextBtn.innerHTML = "Loading...";
+                    const nextData = await answerPromise;
+                    renderQuiz(nextData);
+                });
+            });
+        });
+    } else {
+        // Fallback for open-ended text questions
+        const submitBtn = document.querySelector("#submitTextQuiz");
+        submitBtn?.addEventListener("click", async () => {
+            const answer = document.querySelector("#quizAnswer")?.value || "";
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = "Checking...";
+            const res = await fetch("/api/quiz/answer", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ answer, skip: false }),
+            });
+            const nextData = await res.json();
+            if (nextData && (nextData.understanding !== undefined || nextData.understanding_level !== undefined)) {
+                updateMasteryWidget(nextData.understanding, nextData.understanding_level);
+            }
+            renderQuiz(nextData);
+        });
+    }
+}
+
