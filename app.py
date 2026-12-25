@@ -1353,3 +1353,73 @@ def _quiz_payload(state: dict) -> dict:
         "understanding": understanding_pct,
         "understanding_level": understanding_lvl,
     }
+
+
+@app.get("/journey")
+@login_required
+def journey():
+    state = _state()
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            sm.end_session(state["session_id"])
+            journey_data = sm.get_session_journey_data(
+                state["session_id"], state["user"]["id"], state.get("topic") or "General"
+            )
+        except Exception:
+            journey_data = _build_local_journey_data(state)
+        finally:
+            sm.close()
+    else:
+        journey_data = _build_local_journey_data(state)
+
+    try:
+        summary = _get_agent(state).generate_journey_summary(journey_data)
+    except Exception:
+        summary = (
+            f"You worked on {journey_data.get('topic', 'your topic')} with Prashiksha. "
+            f"You exchanged {journey_data.get('messages_exchanged', 0)} learning messages and reached "
+            f"{journey_data.get('understanding_level', 0.5):.0%} mastery. Keep going with one small revision "
+            "and one practice round next."
+        )
+    if state.get("language") != "en":
+        summary = _get_translator().translate(summary, state["language"])
+    return render_template("journey.html", journey_data=journey_data, summary=summary)
+
+
+@app.post("/new-topic")
+@login_required
+def new_topic():
+    state = _state()
+    sm = _get_sm()
+    if sm and state.get("session_id"):
+        try:
+            sm.pause_session(state["session_id"])
+        except Exception:
+            pass
+        finally:
+            sm.close()
+    user = state["user"]
+    language = state.get("language", "en")
+    notes = _notes(state)
+    past_topics = state.get("past_topics", [])
+    state = _initial_learning_state()
+    state["user"] = user
+    state["language"] = language
+    state["notes"] = notes
+    state["past_topics"] = past_topics
+    _save_state(state)
+    return redirect(url_for("topic"))
+
+
+@app.post("/logout")
+def logout():
+    state_id = session.get("learning_state_id")
+    if state_id:
+        LEARNING_STATES.pop(state_id, None)
+    session.clear()
+    return redirect(url_for("login"))
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
