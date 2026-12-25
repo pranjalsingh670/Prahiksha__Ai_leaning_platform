@@ -375,3 +375,282 @@ def _fallback_cards(topic: str) -> list[dict]:
             "topic": topic,
         },
     ]
+
+
+def _notes(state: dict) -> list[dict]:
+    state.setdefault("notes", [])
+    return state["notes"]
+
+
+def _note_back_url(default: str = "topic") -> str:
+    candidate = request.values.get("back") or request.referrer
+    if candidate and candidate.startswith("/"):
+        return candidate
+    return url_for(default)
+
+
+def _get_notifications(state: dict) -> list[dict]:
+    state.setdefault("notifications", [])
+    notifs = state["notifications"]
+    has_voice_notifs = any(n.get("id") in ("notif-voice-multilingual", "notif-voice-run") for n in notifs)
+    if not notifs or not has_voice_notifs:
+        voice_items = [
+            {
+                "id": "notif-voice-multilingual",
+                "type": "voice",
+                "title": "Multilingual Voice Generation",
+                "message": "currently making voice genetation of texts in multilinguistic",
+                "time": "In progress",
+                "read": False,
+                "icon": "languages",
+            },
+            {
+                "id": "notif-voice-run",
+                "type": "audio",
+                "title": "Voice Response & Site Run",
+                "message": "currently making voice generated response and run of site",
+                "time": "In progress",
+                "read": False,
+                "icon": "volume-2",
+            },
+        ]
+        # Filter out old initial default welcome/mastery placeholders
+        dynamic_items = [n for n in notifs if n.get("id") not in ("notif-welcome", "notif-mastery", "notif-voice-multilingual", "notif-voice-run")]
+        state["notifications"] = voice_items + dynamic_items
+    return state["notifications"]
+
+
+def _add_notification(state: dict, title: str, message: str, n_type: str = "info", icon: str = "bell"):
+    state.setdefault("notifications", [])
+    state["notifications"].insert(0, {
+        "id": uuid.uuid4().hex[:8],
+        "type": n_type,
+        "title": title,
+        "message": message,
+        "time": "Just now",
+        "read": False,
+        "icon": icon,
+    })
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not _state().get("user"):
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@app.context_processor
+def inject_globals():
+    st = _state()
+    past_topics = []
+    user = st.get("user")
+    if user and user.get("id"):
+        sm = _get_sm()
+        if sm:
+            try:
+                past_topics = sm.get_past_topics(user["id"])
+            except Exception:
+                past_topics = st.get("past_topics", [])
+            finally:
+                sm.close()
+        else:
+            past_topics = st.get("past_topics", [])
+    else:
+        past_topics = st.get("past_topics", [])
+
+    if past_topics and not st.get("past_topics"):
+        st["past_topics"] = past_topics
+
+    notifications = _get_notifications(st)
+    unread_notifs_count = sum(1 for n in notifications if not n.get("read"))
+
+    return {
+        "languages": SUPPORTED_LANGUAGES,
+        "learning_types": LEARNING_TYPES,
+        "state": st,
+        "brand_name": "Prashiksha",
+        "past_topics": past_topics,
+        "notifications": notifications,
+        "unread_notifications_count": unread_notifs_count,
+    }
+
+
+@app.get("/")
+def login():
+    state = _state()
+    if state.get("user"):
+        return redirect(url_for("topic"))
+    return render_template("login.html")
+
+
+@app.post("/login")
+def submit_login():
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
+    language = request.form.get("language", "en")
+
+    if not name or not email:
+        return render_template("login.html", error="Please enter your name and Gmail address."), 400
+    if language not in SUPPORTED_LANGUAGES:
+        language = "en"
+
+    state = _initial_learning_state()
+    state["language"] = language
+
+    sm = _get_sm()
+    if sm:
+        try:
+            user = sm.get_or_create_user(name, email, language)
+            state["user"] = {
+                "id": user.id,
+                "name": user.name,
+                "email": user.email,
+                "language_pref": user.language_pref,
+            }
+            try:
+                state["past_topics"] = sm.get_past_topics(user.id)
+            except Exception:
+                pass
+            active = sm.get_active_session(user.id)
+            if active:
+                state["session_id"] = active.id
+                state["topic"] = active.topic
+                state["response_type"] = active.response_type
+                state["chat_history"] = sm.get_history(active.id)
+                state["understanding_level"] = active.understanding_level
+                _record_topic_progress(state, active.topic, active.understanding_level)
+                _add_message(state, "system", f"Resumed your session on {active.topic}.")
+                _save_state(state)
+                return redirect(url_for("learn"))
+        except Exception:
+            state["user"] = {"id": 1, "name": name, "email": email, "language_pref": language}
+        finally:
+            sm.close()
+    else:
+        state["user"] = {"id": 1, "name": name, "email": email, "language_pref": language}
+
+    _reset_state(state)
+    return redirect(url_for("topic"))
+
+
+@app.route("/topic", methods=["GET", "POST"])
+@login_required
+def topic():
+    state = _state()
+    if request.method == "POST":
+        selected_topic = request.form.get("topic", "").strip()
+        if not selected_topic:
+            return render_template("topic.html", quick_topics=QUICK_TOPICS, error="Choose a topic to begin."), 400
+
+        sm = _get_sm()
+        if sm and state.get("session_id"):
+            try:
+                sm.pause_session(state["session_id"])
+            except Exception:
+                pass
+
+        state["topic"] = selected_topic
+        state["session_id"] = None
+        state["chat_history"] = []
+        state["section_content"] = ""
+        state["current_flashcards"] = []
+        state["current_card_idx"] = 0
+        state["quiz_answers"] = []
+        state["roadmap_data"] = None
+        state["initial_lesson_started"] = False
+        state["prev_session_id"] = None
+
+        if sm:
+            try:
+                previous = sm.get_last_session_for_topic(state["user"]["id"], selected_topic)
+                if previous:
+                    state["prev_session_id"] = previous.id
+                    if previous.understanding_level:
+                        state["understanding_level"] = previous.understanding_level
+            except Exception:
+                pass
+            finally:
+                sm.close()
+
+        _record_topic_progress(state, selected_topic)
+        _save_state(state)
+        return redirect(url_for("mode"))
+
+    # When visiting /topic via GET (e.g. clicking Prashiksha logo on top left), clear current class
+    if state.get("topic") or state.get("session_id"):
+        sm = _get_sm()
+        if sm and state.get("session_id"):
+            try:
+                sm.pause_session(state["session_id"])
+            except Exception:
+                pass
+            finally:
+                sm.close()
+        state["topic"] = None
+        state["session_id"] = None
+        state["response_type"] = None
+        state["section_content"] = ""
+        state["current_flashcards"] = []
+        state["current_card_idx"] = 0
+        state["quiz_answers"] = []
+        state["roadmap_data"] = None
+        state["initial_lesson_started"] = False
+        state["prev_session_id"] = None
+        _save_state(state)
+
+    return render_template("topic.html", quick_topics=QUICK_TOPICS)
+
+
+@app.route("/mode", methods=["GET", "POST"])
+@login_required
+def mode():
+    state = _state()
+    if not state.get("topic"):
+        return redirect(url_for("topic"))
+
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "resume" and state.get("prev_session_id"):
+            sm = _get_sm()
+            if sm:
+                try:
+                    sm.resume_session(state["prev_session_id"])
+                    state["session_id"] = state["prev_session_id"]
+                    state["chat_history"] = sm.get_history(state["prev_session_id"])
+                    state["prev_session_id"] = None
+                    _add_message(state, "system", f"Continuing from where you left off on {state['topic']}.")
+                    _save_state(state)
+                    return redirect(url_for("learn"))
+                finally:
+                    sm.close()
+
+        response_type = request.form.get("response_type", "explanation")
+        if response_type not in LEARNING_TYPES:
+            response_type = "explanation"
+        _prepare_session(state, response_type)
+        _save_state(state)
+        return redirect(url_for("learn"))
+
+    return render_template("mode.html")
+
+
+def _prepare_session(state: dict, response_type: str):
+    state["response_type"] = response_type
+    state["initial_lesson_started"] = False
+    sm = _get_sm()
+    if sm:
+        try:
+            created = sm.create_session(state["user"]["id"], state["topic"], response_type)
+            state["session_id"] = created.id
+        except Exception:
+            state["session_id"] = None
+        finally:
+            sm.close()
+
+    _record_topic_progress(state, state.get("topic"))
+    if response_type != "roadmap":
+        _add_message(state, "system", f"Great. Prashiksha will teach {state['topic']} using {response_type} mode.")
