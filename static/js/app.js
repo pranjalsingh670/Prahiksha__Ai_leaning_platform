@@ -258,3 +258,280 @@ function inlineFormat(value) {
     return text;
 }
 
+function formatTutorText(value) {
+    if (!value) return "";
+    let text = String(value).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    text = cleanHtmlEntities(text);
+
+    // 1. Extract fenced code blocks (handling closed and unclosed)
+    const codeBlocks = [];
+    text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)(?:```|$)/g, (match, lang, code) => {
+        const token = `__CODE_BLOCK_${codeBlocks.length}__`;
+        const escapedCode = escapeHtml(code.trim());
+        const langClean = (lang || "").trim().toLowerCase();
+        const langBadge = langClean ? `<div class="code-lang-label"><i data-lucide="code-2" style="width: 12px; height: 12px;"></i> <span>${escapeHtml(langClean)}</span></div>` : "";
+        codeBlocks.push(`
+            <div class="tutor-code-block">
+                ${langBadge}
+                <pre><code class="language-${escapeHtml(langClean || 'text')}">${escapedCode}</code></pre>
+            </div>
+        `);
+        return `\n${token}\n`;
+    });
+
+    // 2. Extract multi-line and single-line display math blocks: $$ ... $$ or \[ ... \]
+    const mathBlocks = [];
+    text = text.replace(/(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])/g, (match, m1, m2) => {
+        const token = `__MATH_BLOCK_${mathBlocks.length}__`;
+        const mathContent = (m1 || m2 || "").trim();
+        mathBlocks.push(`<div class="math-rendered math-block">$$${mathContent}$$</div>`);
+        return `\n${token}\n`;
+    });
+
+    // 3. Extract markdown tables (| header | header | \n | --- | --- | ...)
+    const tableBlocks = [];
+    text = text.replace(/((?:^|\n)\|[^\n]+\|\r?\n\|[-:\s|]+\|\r?\n(?:\|[^\n]+\|\r?\n?)+)/g, (match) => {
+        const token = `__TABLE_BLOCK_${tableBlocks.length}__`;
+        const lines = match.trim().split("\n").map(l => l.trim()).filter(Boolean);
+        if (lines.length >= 2) {
+            const headers = lines[0].split("|").slice(1, -1).map(h => `<th>${inlineFormat(h.trim())}</th>`).join("");
+            const rows = lines.slice(2).map(rowLine => {
+                const cells = rowLine.split("|").slice(1, -1).map(c => `<td>${inlineFormat(c.trim())}</td>`).join("");
+                return `<tr>${cells}</tr>`;
+            }).join("");
+            tableBlocks.push(`
+                <div class="tutor-table-wrapper">
+                    <table class="tutor-table">
+                        <thead><tr>${headers}</tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+            `);
+            return `\n${token}\n`;
+        }
+        return match;
+    });
+
+    // 4. Split into lines while measuring indentation
+    const rawLines = text.split("\n");
+    const processedLines = [];
+
+    for (let i = 0; i < rawLines.length; i++) {
+        const raw = rawLines[i];
+        const trimmed = raw.trim();
+
+        if (!trimmed) {
+            continue;
+        }
+
+        // Measure indentation level (for nested bullets)
+        const indentMatch = raw.match(/^(\s+)/);
+        const indentLevel = indentMatch ? Math.min(Math.floor(indentMatch[1].length / 2), 3) : 0;
+
+        // Check if this line is a standalone number meant to be merged with next title line
+        const nextTrimmed = rawLines[i + 1] ? rawLines[i + 1].trim() : "";
+        if (/^\d+[.)]?$/.test(trimmed) && nextTrimmed && !nextTrimmed.startsWith("__CODE_BLOCK_") && !nextTrimmed.startsWith("__TABLE_BLOCK_") && !nextTrimmed.startsWith("__MATH_BLOCK_")) {
+            processedLines.push({ text: `${trimmed.replace(/[.)]/g, "")}. ${nextTrimmed}`, indent: indentLevel });
+            i++;
+            continue;
+        }
+
+        processedLines.push({ text: trimmed, indent: indentLevel });
+    }
+
+    let sectionIndex = 0;
+    const outputParts = [];
+
+    for (let item of processedLines) {
+        const rawLine = item.text;
+        const indent = item.indent || 0;
+
+        // Check for placeholder tokens
+        const codeMatch = rawLine.match(/^__CODE_BLOCK_(\d+)__$/);
+        if (codeMatch) {
+            outputParts.push(codeBlocks[parseInt(codeMatch[1], 10)] || "");
+            continue;
+        }
+
+        const mathMatch = rawLine.match(/^__MATH_BLOCK_(\d+)__$/);
+        if (mathMatch) {
+            outputParts.push(mathBlocks[parseInt(mathMatch[1], 10)] || "");
+            continue;
+        }
+
+        const tableMatch = rawLine.match(/^__TABLE_BLOCK_(\d+)__$/);
+        if (tableMatch) {
+            outputParts.push(tableBlocks[parseInt(tableMatch[1], 10)] || "");
+            continue;
+        }
+
+        // ─── 5. Check for Markdown Headings (e.g. `### Heading` or `### **Heading:** Explanation`) ───
+        const headingMatch = rawLine.match(/^(#{1,6})\s+(.+)$/);
+        if (headingMatch) {
+            const headingContent = headingMatch[2].trim();
+
+            // Check if heading line contains inline explanation: `### **Title:** Explanation` or `### 1. **Title:** Explanation`
+            const boldSplit = headingContent.match(/^(?:(\d+)[.)]\s+)?\*\*(?:(\d+)[.)]\s+)?([A-Za-z0-9 /()&'’".,-]{2,60}?)(?:\:\*\*|\*\*\:|\*\*\s*[-—]\s*|\*\*)\s*(.+)$/);
+            if (boldSplit) {
+                sectionIndex += 1;
+                const num = boldSplit[1] || boldSplit[2] || sectionIndex;
+                const titleText = boldSplit[3].replace(/[:\-—]$/, "").trim();
+                const explanation = boldSplit[4].trim();
+                const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+                outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(titleText)}</span></h3>`);
+                if (explanation) {
+                    outputParts.push(`<p>${inlineFormat(explanation)}</p>`);
+                }
+                continue;
+            }
+
+            // Plain text heading with colon: `### 1. Title: Explanation` or `### Title: Explanation`
+            const colonSplit = headingContent.match(/^(?:(\d+)[.)]\s+)?([A-Za-z0-9 /()&'’"-]{2,60}?):\s+(.+)$/);
+            if (colonSplit) {
+                sectionIndex += 1;
+                const num = colonSplit[1] || sectionIndex;
+                const titleText = colonSplit[2].trim();
+                const explanation = colonSplit[3].trim();
+                const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+                outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(titleText)}</span></h3>`);
+                if (explanation) {
+                    outputParts.push(`<p>${inlineFormat(explanation)}</p>`);
+                }
+                continue;
+            }
+
+            // Plain text heading with dash: `### Title — Explanation`
+            const dashSplit = headingContent.match(/^(?:(\d+)[.)]\s+)?([A-Za-z0-9 /()&'’"-]{2,60}?)\s+[-—]\s+(.+)$/);
+            if (dashSplit) {
+                sectionIndex += 1;
+                const num = dashSplit[1] || sectionIndex;
+                const titleText = dashSplit[2].trim();
+                const explanation = dashSplit[3].trim();
+                const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+                outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(titleText)}</span></h3>`);
+                if (explanation) {
+                    outputParts.push(`<p>${inlineFormat(explanation)}</p>`);
+                }
+                continue;
+            }
+
+            // Standalone heading (no inline explanation on the header line)
+            let clean = headingContent
+                .replace(/^\*+|\*+$/g, "")
+                .replace(/^(\d+)[.)]\s+\*?/, "$1. ")
+                .replace(/[:\-—]$/, "")
+                .replace(/^\*+|\*+$/g, "")
+                .trim();
+            const numMatch = clean.match(/^(\d+)[.)]\s+(.+)$/);
+            sectionIndex += 1;
+            const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+            if (numMatch) {
+                const num = numMatch[1];
+                const textOnly = numMatch[2].replace(/^\*+|\*+$/g, "").trim();
+                outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(textOnly)}</span></h3>`);
+            } else {
+                outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-text">${inlineFormat(clean)}</span></h3>`);
+            }
+            continue;
+        }
+
+        // ─── 6. Check for Numbered Section Titles: `1. **Title:** Explanation` or `1. Title` ───
+        const numberedBoldSplit = rawLine.match(/^(\d+)[.)]\s+\*\*([A-Za-z0-9 /()&'’".,-]{2,60}?)(?:\:\*\*|\*\*\:|\*\*\s*[-—]\s*|\*\*)\s*(.+)$/);
+        if (numberedBoldSplit) {
+            sectionIndex += 1;
+            const num = numberedBoldSplit[1];
+            const titleText = numberedBoldSplit[2].replace(/[:\-—]$/, "").trim();
+            const explanation = numberedBoldSplit[3].trim();
+            const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+            outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(titleText)}</span></h3>`);
+            if (explanation) {
+                outputParts.push(`<p>${inlineFormat(explanation)}</p>`);
+            }
+            continue;
+        }
+
+        const numberedColonSplit = rawLine.match(/^(\d+)[.)]\s+([A-Za-z0-9 /()&'’"-]{2,60}?):\s+(.+)$/);
+        if (numberedColonSplit) {
+            sectionIndex += 1;
+            const num = numberedColonSplit[1];
+            const titleText = numberedColonSplit[2].trim();
+            const explanation = numberedColonSplit[3].trim();
+            const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+
+            outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(titleText)}</span></h3>`);
+            if (explanation) {
+                outputParts.push(`<p>${inlineFormat(explanation)}</p>`);
+            }
+            continue;
+        }
+
+        const numberedTitleMatch = rawLine.match(/^(\d+)[.)]\s+(.+)$/);
+        if (numberedTitleMatch && (rawLine.startsWith("**") || numberedTitleMatch[2].length < 60)) {
+            sectionIndex += 1;
+            const num = numberedTitleMatch[1];
+            const cleanTitle = numberedTitleMatch[2].replace(/^\*+|\*+$/g, "").replace(/[:\-—]$/, "").trim();
+            const colorClass = `tone-${((sectionIndex - 1) % 4) + 1}`;
+            outputParts.push(`<h3 class="tutor-section-title ${colorClass}"><span class="section-num">${num}</span><span class="section-text">${inlineFormat(cleanTitle)}</span></h3>`);
+            continue;
+        }
+
+        // ─── 7. Check for Bullets (- , * , •) ───
+        const bulletMatch = rawLine.match(/^[-*•]\s+(.+)$/);
+        if (bulletMatch) {
+            const bulletContent = bulletMatch[1].trim();
+            const nestClass = indent > 0 ? ` nested-${Math.min(indent, 2)}` : "";
+
+            // Check if bullet has bold term: `- **Term:** Explanation` or `- **Term**: Explanation`
+            const bulletBold = bulletContent.match(/^\*\*([A-Za-z0-9 /()&'’".,-]{2,60}?)(?:\:\*\*|\*\*\:|\*\*\s*[-—]\s*|\*\*)\s*(.+)$/);
+            if (bulletBold) {
+                const term = bulletBold[1].replace(/[:\-—]$/, "").trim();
+                const body = bulletBold[2].trim();
+                outputParts.push(`<div class="tutor-bullet${nestClass}"><strong>${inlineFormat(term)}:</strong> <span>${inlineFormat(body)}</span></div>`);
+                continue;
+            }
+
+            // Check if bullet has plain term with colon: `- Term: Explanation`
+            const bulletColon = bulletContent.match(/^([A-Z][A-Za-z0-9 /()&'’"-]{2,40}):\s+(.+)$/);
+            if (bulletColon) {
+                const term = bulletColon[1].trim();
+                const body = bulletColon[2].trim();
+                outputParts.push(`<div class="tutor-bullet${nestClass}"><strong>${inlineFormat(term)}:</strong> <span>${inlineFormat(body)}</span></div>`);
+                continue;
+            }
+
+            outputParts.push(`<div class="tutor-bullet${nestClass}">${inlineFormat(bulletContent)}</div>`);
+            continue;
+        }
+
+        // ─── 8. Check for Standalone Subtopic / Definition: `**Term:** Explanation` or `Term: Explanation` ───
+        const boldSubtopic = rawLine.match(/^\*\*([A-Za-z0-9 /()&'’".,-]{2,60}?)(?:\:\*\*|\*\*\:|\*\*\s*[-—]\s*|\*\*)\s*(.+)$/);
+        if (boldSubtopic) {
+            const term = boldSubtopic[1].replace(/[:\-—]$/, "").trim();
+            const body = boldSubtopic[2].trim();
+            outputParts.push(`<p class="tutor-subtopic"><strong>${inlineFormat(term)}:</strong> <span>${inlineFormat(body)}</span></p>`);
+            continue;
+        }
+
+        const colonSubtopic = rawLine.match(/^([A-Z][A-Za-z0-9 /()&'’"-]{2,50}):\s+(.+)$/);
+        if (colonSubtopic) {
+            const term = colonSubtopic[1].trim();
+            const body = colonSubtopic[2].trim();
+            outputParts.push(`<p class="tutor-subtopic"><strong>${inlineFormat(term)}:</strong> <span>${inlineFormat(body)}</span></p>`);
+            continue;
+        }
+
+        // ─── 9. Regular Paragraph ───
+        outputParts.push(`<p>${inlineFormat(rawLine)}</p>`);
+    }
+
+    let html = `<div class="tutor-content">${outputParts.join("")}</div>`;
+    if (!window.renderMathInElement) {
+        html = formatMathFallback(html);
+    }
+    return html;
+}
