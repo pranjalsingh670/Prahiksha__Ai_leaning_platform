@@ -1086,3 +1086,257 @@ function renderQuiz(data) {
     }
 }
 
+function renderRoadmap(roadmapData, currentStep, completedMilestones) {
+    if (!roadmapData || !roadmapData.steps) return;
+    const container = document.querySelector("#roadmapNodesContainer");
+    const counter = document.querySelector("#roadmapStepCounter");
+    const progress = document.querySelector("#roadmapProgressBar");
+    const steps = roadmapData.steps || [];
+    const completedList = completedMilestones || [];
+    const hasActive = currentStep !== null && currentStep !== undefined && currentStep >= 0;
+
+    if (counter) {
+        counter.textContent = `${completedList.length} of ${steps.length} Milestones Completed`;
+    }
+    if (progress) {
+        const percent = Math.round((completedList.length / Math.max(steps.length, 1)) * 100);
+        progress.style.width = `${percent}%`;
+    }
+
+    if (container) {
+        container.innerHTML = steps.map((step, idx) => {
+            const isCompleted = completedList.includes(idx);
+            const isActive = hasActive && idx === currentStep && !isCompleted;
+            const statusClass = isCompleted ? "is-completed" : isActive ? "is-active" : "is-upcoming";
+            const durationHtml = step.duration ? `<span class="node-duration"><i data-lucide="clock"></i> ${escapeHtml(step.duration)}</span>` : "";
+            
+            let footerHtml = "";
+            if (isCompleted) {
+                footerHtml = `<a class="node-jump-btn completed" href="/roadmap/jump/${idx}"><i data-lucide="check-circle-2"></i> Review (Completed ≥70%)</a>`;
+            } else if (isActive) {
+                footerHtml = `<a class="node-jump-btn active" href="/roadmap/jump/${idx}"><i data-lucide="sparkles"></i> Continue Deep Learning</a>`;
+            } else {
+                footerHtml = `<a class="node-jump-btn" href="/roadmap/jump/${idx}"><i data-lucide="compass"></i> Start Deep Learning</a>`;
+            }
+
+            const whatWillBe = step.what_will_be_explained || [
+                `Core concepts, definitions, and scope of ${step.title || "this subtopic"}`,
+                "Intuitive real-world analogy and mechanism breakdown",
+                "Key takeaways tested in the 70% flashcard check"
+            ];
+            const briefItems = Array.isArray(whatWillBe)
+                ? whatWillBe.map(pt => `<li>${escapeHtml(pt)}</li>`).join("")
+                : `<li>${escapeHtml(whatWillBe)}</li>`;
+
+            const cardHtml = `
+                <div class="roadmap-node-card ${statusClass}" data-step-idx="${idx}">
+                    <div class="node-top-bar">
+                        <span class="node-number">Milestone ${step.step || (idx + 1)}</span>
+                        ${durationHtml}
+                    </div>
+                    <h4 class="node-title">${escapeHtml(step.title || "")}</h4>
+                    <div class="node-desc-wrap">
+                        <p class="node-desc">
+                            ${escapeHtml(step.content || "")}
+                            <button class="node-more-btn" type="button" data-step-idx="${idx}">... More</button>
+                        </p>
+                        <div class="node-brief-drawer" id="nodeBriefDrawer-${idx}" style="display: none;">
+                            <div class="brief-drawer-title">
+                                <i data-lucide="list-checks"></i> What AI will explain in this step:
+                            </div>
+                            <ul class="brief-points-list">
+                                ${briefItems}
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="node-sequence-flow">
+                        <span class="flow-pill"><i data-lucide="book-open"></i> Deep Lesson</span>
+                        <i data-lucide="arrow-right" class="flow-arrow"></i>
+                        <span class="flow-pill flow-quiz"><i data-lucide="cards"></i> Quiz (≥70% to pass)</span>
+                    </div>
+                    <div class="node-action-footer">
+                        ${footerHtml}
+                    </div>
+                </div>
+            `;
+
+            const connectorHtml = idx < steps.length - 1 ? `
+                <div class="roadmap-connector">
+                    <div class="connector-line"></div>
+                    <div class="connector-checkpoint" title="Flashcard Checkpoint">
+                        <i data-lucide="cards"></i>
+                    </div>
+                    <div class="connector-line"></div>
+                </div>
+            ` : "";
+
+            return cardHtml + connectorHtml;
+        }).join("");
+
+        setupRoadmapListeners();
+        setupRoadmapArrows();
+        lucide.createIcons();
+
+        if (hasActive) {
+            const activeCard = container.querySelector(".roadmap-node-card.is-active");
+            if (activeCard) {
+                activeCard.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+            }
+        }
+    }
+}
+
+function setupRoadmapArrows() {
+    const scroller = document.querySelector("#roadmapMapScroller");
+    const leftBtn = document.querySelector("#roadmapScrollLeft");
+    const rightBtn = document.querySelector("#roadmapScrollRight");
+    if (!scroller || !leftBtn || !rightBtn) return;
+
+    function updateArrowStates() {
+        const tolerance = 6;
+        const atStart = scroller.scrollLeft <= tolerance;
+        const atEnd = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - tolerance;
+        const canScroll = scroller.scrollWidth > scroller.clientWidth + tolerance;
+
+        if (!canScroll) {
+            leftBtn.disabled = true;
+            rightBtn.disabled = true;
+            leftBtn.classList.add("is-disabled");
+            rightBtn.classList.add("is-disabled");
+        } else {
+            leftBtn.disabled = atStart;
+            rightBtn.disabled = atEnd;
+            leftBtn.classList.toggle("is-disabled", atStart);
+            rightBtn.classList.toggle("is-disabled", atEnd);
+        }
+    }
+
+    if (!leftBtn.dataset.bound) {
+        leftBtn.dataset.bound = "true";
+        leftBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const scrollDist = Math.max(scroller.clientWidth * 0.75, 280);
+            scroller.scrollBy({ left: -scrollDist, behavior: "smooth" });
+        });
+    }
+
+    if (!rightBtn.dataset.bound) {
+        rightBtn.dataset.bound = "true";
+        rightBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const scrollDist = Math.max(scroller.clientWidth * 0.75, 280);
+            scroller.scrollBy({ left: scrollDist, behavior: "smooth" });
+        });
+    }
+
+    if (!scroller.dataset.arrowsBound) {
+        scroller.dataset.arrowsBound = "true";
+        scroller.addEventListener("scroll", updateArrowStates, { passive: true });
+        window.addEventListener("resize", updateArrowStates, { passive: true });
+    }
+
+    setTimeout(updateArrowStates, 100);
+    setTimeout(updateArrowStates, 350);
+}
+
+function showDeepLearningTransition(milestoneTitle) {
+    if (document.querySelector("#dlTransitionOverlay")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "dlTransitionOverlay";
+    overlay.className = "dl-transition-overlay";
+    overlay.innerHTML = `
+        <div class="dl-transition-card">
+            <div class="dl-transition-spinner"><i data-lucide="sparkles"></i></div>
+            <h3>Entering Deep Learning Mode</h3>
+            <p>Prashiksha is opening your comprehensive masterclass lesson on:</p>
+            <strong>${escapeHtml(milestoneTitle)}</strong>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    lucide.createIcons();
+}
+
+function setupRoadmapListeners() {
+    const cards = document.querySelectorAll(".roadmap-node-card");
+    cards.forEach((card) => {
+        if (card.dataset.listenerBound) return;
+        card.dataset.listenerBound = "true";
+        card.addEventListener("click", (e) => {
+            if (e.target.closest(".node-more-btn") || e.target.closest(".node-brief-drawer")) return;
+            const stepIdx = parseInt(card.dataset.stepIdx, 10);
+            if (isNaN(stepIdx)) return;
+            const title = card.querySelector(".node-title")?.textContent?.trim() || `Milestone ${stepIdx + 1}`;
+            showDeepLearningTransition(title);
+            window.location.href = `/roadmap/jump/${stepIdx}`;
+        });
+    });
+
+    document.querySelectorAll(".node-more-btn").forEach((btn) => {
+        if (btn.dataset.bound) return;
+        btn.dataset.bound = "true";
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const stepIdx = btn.dataset.stepIdx;
+            const drawer = document.querySelector(`#nodeBriefDrawer-${stepIdx}`);
+            if (!drawer) return;
+            const isShown = drawer.style.display !== "none";
+            drawer.style.display = isShown ? "none" : "block";
+            btn.textContent = isShown ? "... More" : "... Less";
+            lucide.createIcons();
+        });
+    });
+
+    const toggleBtn = document.querySelector("#toggleMapBtn");
+    if (toggleBtn && !toggleBtn.dataset.bound) {
+        toggleBtn.dataset.bound = "true";
+        toggleBtn.addEventListener("click", () => {
+            const scroller = document.querySelector("#roadmapMapScroller");
+            const textSpan = document.querySelector("#toggleMapText");
+            const icon = document.querySelector("#toggleMapIcon");
+            if (!scroller) return;
+            const isHidden = scroller.classList.toggle("is-collapsed");
+            if (textSpan) textSpan.textContent = isHidden ? "Show Map" : "Hide Map";
+            if (icon) {
+                icon.setAttribute("data-lucide", isHidden ? "chevron-down" : "chevron-up");
+                lucide.createIcons();
+            }
+            if (!isHidden) {
+                setTimeout(() => {
+                    setupRoadmapArrows();
+                }, 60);
+            }
+        });
+    }
+
+    setupRoadmapArrows();
+}
+
+async function advanceRoadmap() {
+    const completeBtn = document.querySelector("#completeRoadmap");
+    if (completeBtn) completeBtn.disabled = true;
+    try {
+        const res = await fetch("/api/roadmap/complete", { method: "POST" });
+        const data = await res.json();
+        if (data.messages) renderMessages(data.messages, true);
+        if (data.roadmap_data) renderRoadmap(data.roadmap_data, data.current_roadmap_step);
+    } catch (err) {
+        console.error("Failed to advance roadmap", err);
+    } finally {
+        if (completeBtn) completeBtn.disabled = false;
+    }
+}
+
+function setupQaChips() {
+    const chips = document.querySelectorAll(".qa-prompt-chip");
+    chips.forEach((chip) => {
+        if (chip.dataset.bound) return;
+        chip.dataset.bound = "true";
+        chip.addEventListener("click", () => {
+            const question = chip.dataset.q;
+            if (!question || !chatInput || !chatForm) return;
+            chatInput.value = question;
+            chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+        });
+    });
+}
+
