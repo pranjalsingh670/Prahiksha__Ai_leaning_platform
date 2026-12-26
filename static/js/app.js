@@ -1340,3 +1340,392 @@ function setupQaChips() {
     });
 }
 
+function setupSelectionNotes() {
+    // Deprecated in favor of setupTextSelectionNote
+}
+
+function setupHeaderScrollHide() {
+    // Header remains permanently visible and stable without vertical shrinkage
+    return;
+}
+
+/* ─── Top Floating Dock & Flyout Panels (Notifications + Quick Notes Drawer) ── */
+function setupTopDockAndPanels() {
+    const notifBtn = document.querySelector("#notificationsFabBtn");
+    const notifPanel = document.querySelector("#notificationsPanel");
+    const closeNotifBtn = document.querySelector("#closeNotifPanel");
+    const markAllReadBtn = document.querySelector("#markAllReadBtn");
+    const notifBadge = document.querySelector("#notifBadge");
+    const panelNotifCount = document.querySelector("#panelNotifCount");
+
+    const notesBtn = document.querySelector("#notesFabBtn");
+    const notesDrawer = document.querySelector("#notesDrawer");
+    const notesBackdrop = document.querySelector("#notesDrawerBackdrop");
+    const closeNotesBtn = document.querySelector("#closeNotesDrawer");
+    const drawerForm = document.querySelector("#drawerQuickNoteForm");
+    const drawerNotesSearch = document.querySelector("#drawerNotesSearch");
+    const drawerNotesList = document.querySelector("#drawerNotesList");
+    const drawerNotesCount = document.querySelector("#drawerNotesCount");
+    const notesBadge = document.querySelector("#notesBadge");
+
+    // Notifications Toggle
+    notifBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!notifPanel) return;
+        const isHidden = notifPanel.getAttribute("aria-hidden") === "true";
+        if (isHidden) {
+            notifPanel.setAttribute("aria-hidden", "false");
+            // If notes drawer open, close it
+            closeNotesDrawerAction();
+        } else {
+            notifPanel.setAttribute("aria-hidden", "true");
+        }
+        lucide.createIcons();
+    });
+
+    closeNotifBtn?.addEventListener("click", () => {
+        notifPanel?.setAttribute("aria-hidden", "true");
+    });
+
+    // Mark all notifications as read
+    markAllReadBtn?.addEventListener("click", async () => {
+        try {
+            const res = await fetch("/api/notifications/read", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            });
+            const data = await res.json();
+            document.querySelectorAll(".notif-item").forEach(item => item.classList.remove("is-unread"));
+            if (notifBadge) notifBadge.classList.add("is-hidden");
+            if (panelNotifCount) panelNotifCount.textContent = "0 new";
+        } catch (err) {
+            console.error("Failed to mark notifications read:", err);
+        }
+    });
+
+    // Dismiss single notification
+    document.querySelectorAll(".notif-dismiss-btn").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute("data-dismiss");
+            const item = btn.closest(".notif-item");
+            if (item) {
+                item.style.opacity = "0";
+                item.style.transform = "translateX(20px)";
+                setTimeout(() => item.remove(), 200);
+            }
+            try {
+                const res = await fetch("/api/notifications/dismiss", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id }),
+                });
+                const data = await res.json();
+                if (notifBadge) {
+                    if (data.unread_count > 0) {
+                        notifBadge.textContent = data.unread_count;
+                        notifBadge.classList.remove("is-hidden");
+                    } else {
+                        notifBadge.classList.add("is-hidden");
+                    }
+                }
+                if (panelNotifCount) {
+                    panelNotifCount.textContent = `${data.unread_count} new`;
+                }
+            } catch (err) {
+                console.error("Failed to dismiss notification:", err);
+            }
+        });
+    });
+
+    // Real-Time Notes Sync & Drawer State
+    let drawerPollInterval = null;
+
+    async function loadDrawerNotesRealtime(showLoading = false) {
+        if (!drawerNotesList) return;
+        const refreshBtn = document.querySelector("#refreshNotesDrawerBtn");
+        if (showLoading && refreshBtn) refreshBtn.classList.add("is-spinning");
+
+        try {
+            const res = await fetch("/api/notes");
+            if (!res.ok) return;
+            const data = await res.json();
+            const notes = data.notes || [];
+            const count = data.count !== undefined ? data.count : notes.length;
+
+            if (notesBadge) notesBadge.textContent = count;
+            if (drawerNotesCount) drawerNotesCount.textContent = count;
+            const pageBadge = document.querySelector("#pageNotesCountBadge");
+            if (pageBadge) pageBadge.textContent = `${count} notes`;
+
+            renderDrawerNotes(notes);
+        } catch (err) {
+            console.error("Failed to load real-time notes:", err);
+        } finally {
+            if (refreshBtn) refreshBtn.classList.remove("is-spinning");
+        }
+    }
+
+    function renderDrawerNotes(notes) {
+        if (!drawerNotesList) return;
+        if (!notes || notes.length === 0) {
+            drawerNotesList.innerHTML = `
+                <div class="empty-panel-state" id="drawerEmptyState">
+                    <i data-lucide="notebook-tabs"></i>
+                    <p>No notes saved yet.<br><small>Write above, click "Save to Notes" on lessons, or highlight any text.</small></p>
+                </div>
+            `;
+            lucide.createIcons();
+            return;
+        }
+
+        const query = (drawerNotesSearch?.value || "").trim().toLowerCase();
+        drawerNotesList.innerHTML = notes.map((note) => {
+            const title = (note.title || "").toLowerCase();
+            const topic = (note.topic || "").toLowerCase();
+            const content = (note.content || "").toLowerCase();
+            const isMatch = !query || title.includes(query) || topic.includes(query) || content.includes(query);
+
+            return `
+                <div class="drawer-note-item" style="display: ${isMatch ? 'flex' : 'none'};" data-id="${note.id}" data-topic="${escapeHtml(note.topic || '')}" data-title="${escapeHtml(title)}" data-content="${escapeHtml(content)}">
+                    <div class="drawer-note-header">
+                        <span class="drawer-note-topic">${escapeHtml(note.topic || 'General')}</span>
+                        <span class="drawer-note-cat">${escapeHtml(note.category || 'Concept')}</span>
+                        <small class="drawer-note-time">${escapeHtml(note.created_at || 'Just now')}</small>
+                    </div>
+                    <h4 class="drawer-note-title">${escapeHtml(note.title)}</h4>
+                    <p class="drawer-note-text">${escapeHtml(note.content)}</p>
+                    <div class="drawer-note-actions">
+                        <button type="button" class="drawer-copy-btn" title="Copy text" data-copy="${escapeHtml(note.content)}"><i data-lucide="copy"></i> Copy</button>
+                        <button type="button" class="drawer-del-btn" title="Delete note" data-del="${note.id}"><i data-lucide="trash-2"></i></button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+
+        drawerNotesList.querySelectorAll(".drawer-note-item").forEach(bindDrawerItemActions);
+        lucide.createIcons();
+    }
+
+    function startDrawerRealtimePolling() {
+        stopDrawerRealtimePolling();
+        loadDrawerNotesRealtime(false);
+        drawerPollInterval = setInterval(() => {
+            if (notesDrawer?.classList.contains("is-active")) {
+                loadDrawerNotesRealtime(false);
+            }
+        }, 3500);
+    }
+
+    function stopDrawerRealtimePolling() {
+        if (drawerPollInterval) {
+            clearInterval(drawerPollInterval);
+            drawerPollInterval = null;
+        }
+    }
+
+    // Notes Drawer Toggle
+    function openNotesDrawerAction() {
+        notesDrawer?.classList.add("is-active");
+        notesBackdrop?.classList.add("is-active");
+        notesDrawer?.setAttribute("aria-hidden", "false");
+        notifPanel?.setAttribute("aria-hidden", "true");
+        document.querySelector("#drawerNoteTitle")?.focus();
+        loadDrawerNotesRealtime(true);
+        startDrawerRealtimePolling();
+        lucide.createIcons();
+    }
+
+    function closeNotesDrawerAction() {
+        notesDrawer?.classList.remove("is-active");
+        notesBackdrop?.classList.remove("is-active");
+        notesDrawer?.setAttribute("aria-hidden", "true");
+        stopDrawerRealtimePolling();
+    }
+
+    notesBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (notesDrawer?.classList.contains("is-active")) {
+            closeNotesDrawerAction();
+        } else {
+            openNotesDrawerAction();
+        }
+    });
+
+    closeNotesBtn?.addEventListener("click", closeNotesDrawerAction);
+    notesBackdrop?.addEventListener("click", closeNotesDrawerAction);
+    document.querySelector("#refreshNotesDrawerBtn")?.addEventListener("click", () => {
+        loadDrawerNotesRealtime(true);
+    });
+
+    // Global close on click outside or Escape
+    document.addEventListener("click", (e) => {
+        if (notifPanel && notifPanel.getAttribute("aria-hidden") === "false") {
+            if (!notifPanel.contains(e.target) && !notifBtn?.contains(e.target)) {
+                notifPanel.setAttribute("aria-hidden", "true");
+            }
+        }
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            notifPanel?.setAttribute("aria-hidden", "true");
+            closeNotesDrawerAction();
+        }
+    });
+
+    // Drawer category chips selection
+    document.querySelectorAll(".drawer-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+            document.querySelectorAll(".drawer-chip").forEach(c => c.classList.remove("is-active"));
+            chip.classList.add("is-active");
+            const cat = chip.getAttribute("data-cat") || "Concept";
+            const hidden = document.querySelector("#drawerNoteCategory");
+            if (hidden) hidden.value = cat;
+        });
+    });
+
+    // Drawer Quick Note submission
+    drawerForm?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const titleInput = document.querySelector("#drawerNoteTitle");
+        const contentInput = document.querySelector("#drawerNoteContent");
+        const categoryInput = document.querySelector("#drawerNoteCategory");
+        const submitBtn = document.querySelector("#drawerSubmitBtn");
+
+        const title = titleInput?.value.trim() || "Quick Note";
+        const content = contentInput?.value.trim() || "";
+        const category = categoryInput?.value.trim() || "Concept";
+
+        if (!content) return;
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i data-lucide="loader"></i> Saving...';
+            lucide.createIcons();
+        }
+
+        try {
+            const res = await fetch("/api/notes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, content, category }),
+            });
+            const data = await res.json();
+            if (data.note) {
+                if (contentInput) contentInput.value = "";
+                await loadDrawerNotesRealtime(false);
+                showNoteToast("✓ Saved note to Quick Notes!");
+            }
+        } catch (err) {
+            console.error("Failed to add note from drawer:", err);
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i data-lucide="plus" style="width: 15px; height: 15px;"></i><span>Save Note</span>';
+                lucide.createIcons();
+            }
+        }
+    });
+
+    // Drawer textarea Ctrl+Enter to submit
+    document.querySelector("#drawerNoteContent")?.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            drawerForm?.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+    });
+
+    // Drawer search filter in real-time
+    drawerNotesSearch?.addEventListener("input", () => {
+        const query = drawerNotesSearch.value.trim().toLowerCase();
+        document.querySelectorAll(".drawer-note-item").forEach(item => {
+            const title = (item.getAttribute("data-title") || "").toLowerCase();
+            const topic = (item.getAttribute("data-topic") || "").toLowerCase();
+            const text = (item.getAttribute("data-content") || "").toLowerCase();
+            if (!query || title.includes(query) || topic.includes(query) || text.includes(query)) {
+                item.style.display = "flex";
+            } else {
+                item.style.display = "none";
+            }
+        });
+    });
+
+    function bindDrawerItemActions(item) {
+        const copyBtn = item.querySelector(".drawer-copy-btn");
+        copyBtn?.addEventListener("click", () => {
+            const text = copyBtn.getAttribute("data-copy") || "";
+            navigator.clipboard.writeText(text);
+            copyBtn.innerHTML = '<i data-lucide="check"></i> Copied!';
+            lucide.createIcons();
+            setTimeout(() => {
+                copyBtn.innerHTML = '<i data-lucide="copy"></i> Copy';
+                lucide.createIcons();
+            }, 1400);
+        });
+
+        const delBtn = item.querySelector(".drawer-del-btn");
+        delBtn?.addEventListener("click", async () => {
+            if (!confirm("Delete this note?")) return;
+            const id = delBtn.getAttribute("data-del");
+            item.remove();
+            try {
+                const res = await fetch(`/notes/${id}/delete`, {
+                    method: "POST",
+                    headers: { "Accept": "application/json" }
+                });
+                const data = await res.json();
+                if (data.count !== undefined) {
+                    if (notesBadge) notesBadge.textContent = data.count;
+                    if (drawerNotesCount) drawerNotesCount.textContent = data.count;
+                    if (data.count === 0) {
+                        renderDrawerNotes([]);
+                    }
+                }
+            } catch (err) {
+                console.error("Failed to delete note:", err);
+            }
+        });
+    }
+
+    // Helper: direct note creation from lesson interactions
+    window.createNoteDirect = async function({ title, content, category }) {
+        try {
+            const res = await fetch("/api/notes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, content, category }),
+            });
+            const data = await res.json();
+            if (data.note) {
+                showNoteToast("✓ Saved to Quick Notes!");
+                await loadDrawerNotesRealtime(false);
+            }
+        } catch (err) {
+            console.error("Failed to save note directly:", err);
+        }
+    };
+
+    // Helper: Toast notification feedback
+    window.showNoteToast = function(message) {
+        document.querySelectorAll(".note-saved-toast").forEach(t => t.remove());
+        const toast = document.createElement("div");
+        toast.className = "note-saved-toast";
+        toast.innerHTML = `<i data-lucide="check-circle-2"></i><span>${escapeHtml(message)}</span>`;
+        document.body.appendChild(toast);
+        lucide.createIcons();
+        setTimeout(() => {
+            toast.style.opacity = "0";
+            toast.style.transform = "translateY(10px)";
+            toast.style.transition = "all 0.3s ease";
+            setTimeout(() => toast.remove(), 300);
+        }, 2500);
+    };
+
+    // Text selection to note highlight feature
+    setupTextSelectionNote();
+
+    // Initial real-time notes fetch on page load
+    loadDrawerNotesRealtime(false);
+}
+
