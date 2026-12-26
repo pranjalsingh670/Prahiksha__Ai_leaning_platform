@@ -1729,3 +1729,337 @@ function setupTopDockAndPanels() {
     loadDrawerNotesRealtime(false);
 }
 
+function setupTextSelectionNote() {
+    const popup = document.querySelector("#selectionNotePopup");
+    const saveBtn = document.querySelector("#selectionNoteBtn");
+    if (!popup || !saveBtn) return;
+
+    let currentSelectionText = "";
+
+    function checkAndShowPopup() {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+            popup.style.display = "none";
+            currentSelectionText = "";
+            return;
+        }
+        const text = sel.toString().trim();
+        if (text.length < 3) {
+            popup.style.display = "none";
+            currentSelectionText = "";
+            return;
+        }
+
+        const anchor = sel.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode) : null;
+        if (!anchor) return;
+        if (anchor.closest("#notesDrawer") || anchor.closest("#notificationsPanel") || anchor.closest("input, textarea, button, form")) {
+            popup.style.display = "none";
+            currentSelectionText = "";
+            return;
+        }
+
+        currentSelectionText = text;
+        try {
+            const range = sel.getRangeAt(0);
+            const rect = range.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                const scrollX = window.pageXOffset || document.documentElement.scrollLeft;
+                const scrollY = window.pageYOffset || document.documentElement.scrollTop;
+                popup.style.top = `${scrollY + rect.top - 12}px`;
+                popup.style.left = `${scrollX + rect.left + rect.width / 2}px`;
+                popup.style.display = "flex";
+                lucide.createIcons();
+            }
+        } catch (_) {
+            popup.style.display = "none";
+        }
+    }
+
+    document.addEventListener("mouseup", (e) => {
+        if (popup.contains(e.target)) return;
+        setTimeout(checkAndShowPopup, 30);
+    });
+
+    document.addEventListener("keyup", (e) => {
+        if (e.key === "Shift" || e.key.includes("Arrow")) {
+            setTimeout(checkAndShowPopup, 30);
+        }
+    });
+
+    document.addEventListener("mousedown", (e) => {
+        if (popup.contains(e.target)) return;
+        popup.style.display = "none";
+    });
+
+    saveBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!currentSelectionText) return;
+
+        const textToSave = currentSelectionText;
+        // Take current topic name as title
+        const topicHeading = document.querySelector(".head-left h1")?.innerText.trim();
+        const activeTopic = topicHeading || document.querySelector("#drawerNoteTitle")?.value.trim() || "Deep Learning";
+
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i data-lucide="check"></i> <span>Saved to Notes!</span>';
+        lucide.createIcons();
+
+        if (typeof window.createNoteDirect === "function") {
+            await window.createNoteDirect({
+                title: activeTopic,
+                content: textToSave,
+                category: "Concept",
+            });
+        } else {
+            await fetch("/api/notes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: activeTopic,
+                    content: textToSave,
+                    category: "Concept",
+                    topic: activeTopic
+                }),
+            });
+        }
+
+        setTimeout(() => {
+            popup.style.display = "none";
+            window.getSelection()?.removeAllRanges();
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i data-lucide="notebook-pen" style="width: 13px; height: 13px;"></i> <span>Save to Notes</span>';
+            lucide.createIcons();
+        }, 800);
+    });
+}
+
+// Assistant message Quick Note click listener
+document.addEventListener("click", async (e) => {
+    const saveMsgBtn = e.target.closest(".msg-save-note-btn");
+    if (!saveMsgBtn) return;
+    e.stopPropagation();
+
+    const msgArticle = saveMsgBtn.closest(".message.assistant");
+    if (!msgArticle) return;
+
+    const tutorContent = msgArticle.querySelector(".tutor-content");
+    const text = tutorContent ? tutorContent.innerText.trim() : msgArticle.innerText.trim();
+    if (!text) return;
+
+    saveMsgBtn.disabled = true;
+    saveMsgBtn.innerHTML = '<i data-lucide="loader"></i> Saving...';
+    lucide.createIcons();
+
+    const activeTopic = document.querySelector("#drawerNoteTitle")?.value.trim() || "Lesson Key Concept";
+    await window.createNoteDirect({
+        title: activeTopic,
+        content: text,
+        category: "Concept",
+    });
+
+    saveMsgBtn.disabled = false;
+    saveMsgBtn.innerHTML = '<i data-lucide="check"></i> Saved!';
+    lucide.createIcons();
+    setTimeout(() => {
+        saveMsgBtn.innerHTML = '<i data-lucide="bookmark-plus"></i> Save to Notes';
+        lucide.createIcons();
+    }, 2000);
+});
+
+/* ─── Full Notes Page (notes.html) Interactivity ──────────────────────────── */
+function setupFullNotesPage() {
+    const composer = document.querySelector("#mainNoteComposer");
+    if (!composer) return;
+
+    // Focus composer button
+    document.querySelector("#focusComposerBtn")?.addEventListener("click", () => {
+        const titleInput = document.querySelector("#composerTitle");
+        titleInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+        titleInput?.focus();
+    });
+
+    // Category chips selection
+    document.querySelectorAll(".category-chips-selector .cat-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+            document.querySelectorAll(".category-chips-selector .cat-chip").forEach(c => c.classList.remove("is-active"));
+            chip.classList.add("is-active");
+            const cat = chip.getAttribute("data-cat") || "Concept";
+            const hidden = document.querySelector("#composerCategoryInput");
+            if (hidden) hidden.value = cat;
+        });
+    });
+
+    // Markdown formatting buttons
+    const contentTextarea = document.querySelector("#composerContent");
+    document.querySelectorAll(".composer-toolbar .fmt-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const fmt = btn.getAttribute("data-fmt");
+            applyMarkdownFormat(contentTextarea, fmt);
+            updateWordCount();
+        });
+    });
+
+    function applyMarkdownFormat(textarea, format) {
+        if (!textarea) return;
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const text = textarea.value;
+        const selected = text.substring(start, end);
+
+        let before = "";
+        let after = "";
+        let placeholder = selected;
+
+        switch (format) {
+            case "bold":
+                before = "**";
+                after = "**";
+                if (!selected) placeholder = "bold text";
+                break;
+            case "italic":
+                before = "*";
+                after = "*";
+                if (!selected) placeholder = "italic text";
+                break;
+            case "heading":
+                before = "\n### ";
+                after = "\n";
+                if (!selected) placeholder = "Heading";
+                break;
+            case "bullet":
+                before = "\n- ";
+                if (!selected) placeholder = "List item";
+                break;
+            case "code":
+                before = "`";
+                after = "`";
+                if (!selected) placeholder = "code";
+                break;
+            case "quote":
+                before = "\n> ";
+                if (!selected) placeholder = "Quote";
+                break;
+        }
+
+        textarea.value = text.substring(0, start) + before + placeholder + after + text.substring(end);
+        textarea.focus();
+        textarea.setSelectionRange(start + before.length, start + before.length + placeholder.length);
+    }
+
+    // Word counter
+    function updateWordCount() {
+        const counterEl = document.querySelector("#composerWordCount");
+        if (!contentTextarea || !counterEl) return;
+        const words = contentTextarea.value.trim() ? contentTextarea.value.trim().split(/\s+/).length : 0;
+        counterEl.textContent = `${words} word${words === 1 ? "" : "s"}`;
+    }
+
+    contentTextarea?.addEventListener("input", updateWordCount);
+
+    // Ctrl + Enter shortcut to save
+    contentTextarea?.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            composer.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+    });
+
+    // Live search and filter on cards grid
+    const searchInput = document.querySelector("#notesSearchInput");
+    const clearSearchBtn = document.querySelector("#clearNotesSearch");
+    let activeFilter = "all";
+
+    function filterCards() {
+        const query = searchInput?.value.trim().toLowerCase() || "";
+        if (clearSearchBtn) {
+            clearSearchBtn.style.display = query ? "block" : "none";
+        }
+
+        let visibleCount = 0;
+        document.querySelectorAll(".modern-note-card").forEach(card => {
+            const title = (card.getAttribute("data-title") || "").toLowerCase();
+            const topic = (card.getAttribute("data-topic") || "").toLowerCase();
+            const content = (card.getAttribute("data-content") || "").toLowerCase();
+            const category = card.getAttribute("data-category") || "Concept";
+
+            const matchesQuery = !query || title.includes(query) || topic.includes(query) || content.includes(query);
+            const matchesFilter = (activeFilter === "all") || (category.toLowerCase() === activeFilter.toLowerCase());
+
+            if (matchesQuery && matchesFilter) {
+                card.style.display = "flex";
+                visibleCount++;
+            } else {
+                card.style.display = "none";
+            }
+        });
+    }
+
+    searchInput?.addEventListener("input", filterCards);
+    clearSearchBtn?.addEventListener("click", () => {
+        if (searchInput) searchInput.value = "";
+        filterCards();
+        searchInput?.focus();
+    });
+
+    // Category filter pills
+    document.querySelectorAll(".notes-category-filters .filter-pill").forEach(pill => {
+        pill.addEventListener("click", () => {
+            document.querySelectorAll(".notes-category-filters .filter-pill").forEach(p => p.classList.remove("is-active"));
+            pill.classList.add("is-active");
+            activeFilter = pill.getAttribute("data-filter") || "all";
+            filterCards();
+        });
+    });
+
+    // Copy note text
+    document.querySelectorAll(".copy-note-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const text = btn.getAttribute("data-copy") || "";
+            navigator.clipboard.writeText(text);
+            btn.innerHTML = '<i data-lucide="check" style="width: 14px; height: 14px; color: #10b981;"></i>';
+            lucide.createIcons();
+            setTimeout(() => {
+                btn.innerHTML = '<i data-lucide="copy" style="width: 14px; height: 14px;"></i>';
+                lucide.createIcons();
+            }, 1400);
+        });
+    });
+
+    // Toggle card inline edit mode
+    document.querySelectorAll(".edit-note-toggle-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const card = btn.closest(".modern-note-card");
+            if (!card) return;
+            const viewMode = card.querySelector(".note-card-view-mode");
+            const editForm = card.querySelector(".note-card-edit-form");
+            if (viewMode && editForm) {
+                viewMode.style.display = "none";
+                editForm.style.display = "flex";
+                editForm.querySelector(".edit-input-title")?.focus();
+            }
+        });
+    });
+
+    document.querySelectorAll(".cancel-edit-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const card = btn.closest(".modern-note-card");
+            if (!card) return;
+            const viewMode = card.querySelector(".note-card-view-mode");
+            const editForm = card.querySelector(".note-card-edit-form");
+            if (viewMode && editForm) {
+                editForm.style.display = "none";
+                viewMode.style.display = "flex";
+            }
+        });
+    });
+}
+
+// Initialize top dock and full notes page on load
+setupTopDockAndPanels();
+setupFullNotesPage();
+lucide.createIcons();
+renderMathInElementSafe(document.body);
+window.addEventListener("load", () => {
+    renderMathInElementSafe(document.body);
+});
+
